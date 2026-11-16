@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/apiFetch';
 import { clients } from '@/lib/clients';
 import ClientCard from '@/components/ClientCard';
 import AdTable from '@/components/AdTable';
@@ -32,7 +33,7 @@ export default function Home() {
   // Warning counts on the cards always use the last 30 days, whatever the date picker says.
   async function fetchVerdicts() {
     try {
-      const res = await fetch(`/api/verdicts?days=30&t=${Date.now()}`, { cache: 'no-store' });
+      const res = await apiFetch(`/api/verdicts?days=30&t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return setVerdicts(null);
       const list = await res.json();
       setVerdicts(Object.fromEntries(list.map((r) => [r.client.slug, r])));
@@ -55,8 +56,8 @@ export default function Home() {
       }
 
       const [adsRes, leadsRes] = await Promise.all([
-        fetch(`/api/campaigns?${params}`, { cache: 'no-store' }),
-        fetch(`/api/leads?${params}`, { cache: 'no-store' }),
+        apiFetch(`/api/campaigns?${params}`, { cache: 'no-store' }),
+        apiFetch(`/api/leads?${params}`, { cache: 'no-store' }),
       ]);
       if (!adsRes.ok) throw new Error('Failed to fetch');
       const adsJson = await adsRes.json();

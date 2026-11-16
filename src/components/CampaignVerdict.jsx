@@ -163,6 +163,12 @@ function CampaignRow({ c, targets }) {
         </div>
       )}
 
+      {w.state === 'campaign_paused' && (
+        <div className="text-[11px] mt-2" style={{ color: 'var(--color-text-muted)' }}>
+          Already paused - no action needed. Warnings are off for this campaign.
+        </div>
+      )}
+
       {w.state === 'status_unavailable' && (
         <div className="text-[11px] mt-2" style={{ color: 'var(--color-red)' }}>
           Status unavailable. Meta did not return ad statuses, so no ad is suggested.

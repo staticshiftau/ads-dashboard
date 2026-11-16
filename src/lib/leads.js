@@ -1,86 +1,90 @@
 /**
- * Fetch and process leads data from the Leads Tracker Google Sheets.
- * These sheets track the full sales pipeline: Lead → Pick Up → Meeting → SC → Close
+ * Fetch and process leads data from the Leads Tracker Google Sheet.
+ * These sheets track the full sales pipeline: Lead -> Pick Up -> Meeting -> SC -> Close
+ *
+ * Read through the service account (src/lib/google.js), not the public link endpoint.
+ * Cells come back as the text shown in the sheet, so checkbox-style cells arrive as
+ * "TRUE"/"FALSE" strings, next to outcomes typed by hand ("No Show", "Cancelled").
+ * isTicked() reads them; never use !! on a cell.
  */
 
-// Leads tracker tabs — one per client (all in the same spreadsheet)
-const LEADS_SHEETS = [
-  {
-    sheetId: '18UReQjJDNgP0976BPiaOjP9DRcxvA6e-Q8SsCiS0aMc',
-    sheetTab: 'Static Shift',
-    clientSlug: 'static-shift',
-  },
-  {
-    sheetId: '18UReQjJDNgP0976BPiaOjP9DRcxvA6e-Q8SsCiS0aMc',
-    sheetTab: 'Angela Henderson',
-    clientSlug: 'ange-henderson',
-  },
-  {
-    sheetId: '18UReQjJDNgP0976BPiaOjP9DRcxvA6e-Q8SsCiS0aMc',
-    sheetTab: 'Nine Advisory',
-    clientSlug: 'nine-advisory',
-  },
-  {
-    sheetId: '18UReQjJDNgP0976BPiaOjP9DRcxvA6e-Q8SsCiS0aMc',
-    sheetTab: 'ExecLenz',
-    clientSlug: 'execlenz',
-  },
+import { LEADS_TRACKER_ID, batchReadTabs, readTab, rowsToObjects } from './google.js';
+
+// Leads tracker tabs, one per client, all in the same spreadsheet.
+// sheetTab must match the tab title exactly (the ExecLenz tab is titled "Execlenz").
+export const LEADS_SHEETS = [
+  { sheetTab: 'Static Shift', clientSlug: 'static-shift' },
+  { sheetTab: 'Angela Henderson', clientSlug: 'ange-henderson' },
+  { sheetTab: 'Nine Advisory', clientSlug: 'nine-advisory' },
+  { sheetTab: 'Execlenz', clientSlug: 'execlenz' },
 ];
 
+// A tab without these headers is the wrong tab or a broken one: refuse it.
+const REQUIRED_HEADERS = ['created_time', 'ad_name', 'campaign_name'];
+
 /**
- * Fetch raw leads from Google Sheet via gviz API
+ * Is a stage cell ticked? Only TRUE or yes (any case) counts. Everything else is not:
+ * blank, FALSE, and the outcomes the team types by hand in the same columns
+ * ("No Show", "Cancelled", "NA (NO SHOW/CANCELLED DISCOVERY)"). Found by the
+ * 2026-11-16 parity check: Nine's close column held "No Show" four times.
  */
-async function fetchLeadsSheet(sheetId, sheetTab) {
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetTab)}&headers=1&_=${Date.now()}`;
-  const res = await fetch(url, {
-    cache: 'no-store',
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    },
-  });
-  const text = await res.text();
-  if (text.includes('<!DOCTYPE html>') || text.includes('<html')) {
-    throw new Error('Google returned HTML instead of data');
-  }
-  const jsonStr = text.replace(/^[^(]*\(/, '').replace(/\);?\s*$/, '');
-  const data = JSON.parse(jsonStr);
-
-  // A gviz error (for example a tab that cannot be queried) must not read as "no leads".
-  if (data.status === 'error') {
-    throw new Error('Leads Tracker tab could not be queried');
-  }
-  if (!data.table || !data.table.rows) return [];
-
-  const cols = data.table.cols.map((c) => c.label || '');
-  return data.table.rows
-    .map((row) => {
-      const obj = {};
-      row.c.forEach((cell, i) => {
-        if (!cols[i]) return;
-        let val = cell ? cell.v : null;
-        // Convert Google Date objects to "YYYY-MM-DD"
-        // Handles both Date(year,month,day) and Date(year,month,day,hour,min,sec)
-        if (val && typeof val === 'string' && val.startsWith('Date(')) {
-          const parts = val.match(/Date\((\d+),(\d+),(\d+)(?:,\d+)*\)/);
-          if (parts) {
-            val = `${parts[1]}-${String(Number(parts[2]) + 1).padStart(2, '0')}-${parts[3].padStart(2, '0')}`;
-          }
-        }
-        // Don't overwrite a truthy value with null (handles duplicate column labels)
-        if (val != null || !(cols[i] in obj)) {
-          obj[cols[i]] = val;
-        }
-      });
-      return obj;
-    })
-    .filter((r) => r.created_time); // only rows with data
+export function isTicked(v) {
+  if (v === true) return true;
+  if (v === null || v === undefined || typeof v !== 'string') return false;
+  return /^(true|yes)$/i.test(v.trim());
 }
 
 /**
- * Fetch leads from all tracker sheets, dedup by email+phone+time, tag with clientSlug
+ * The Sydney date (YYYY-MM-DD) a lead was created, or '' if it cannot be read.
+ * ISO times from Meta are UTC and get bucketed by the Sydney date so counts match
+ * the weekly metrics sheets. Manual rows use DD/MM/YYYY (the sheet locale is en_AU).
+ */
+export function parseCreatedDate(createdTime) {
+  const t = String(createdTime || '').trim();
+  if (!t) return '';
+  if (/^\d{4}-/.test(t)) {
+    // Only a real ISO time ("2026-11-01T10:00:00+0000") is converted. "2026-07-25 06:48 AEST"
+    // contains a T inside AEST and is already a local (Sydney-side) date: take the date part.
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(t)) {
+      return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : '';
+    }
+    const d = new Date(t.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    return isNaN(d) ? '' : d.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+  }
+  const parts = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (parts) return `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}`;
+  return '';
+}
+
+/**
+ * Turn one tab's rows into lead rows, and count rows that hold data but cannot be
+ * read (no created_time, or one that is not a date), so they are never dropped
+ * silently (Slice 1, AC12). Throws if the tab is missing its headers.
+ */
+export function readLeadRows(rows, clientSlug) {
+  const header = (rows[0] || []).map((h) => String(h ?? '').trim());
+  const missing = REQUIRED_HEADERS.filter((h) => !header.includes(h));
+  if (rows.length > 0 && missing.length > 0) {
+    throw new Error(`Leads Tracker tab is missing headers: ${missing.join(', ')}`);
+  }
+  const leads = [];
+  let unreadable = 0;
+  for (const obj of rowsToObjects(rows)) {
+    const hasData = Object.values(obj).some((v) => v !== null && String(v).trim() !== '');
+    if (!hasData) continue;
+    if (!obj.created_time) {
+      if (obj.ad_name || obj.full_name || obj.email || obj.phone) unreadable++;
+      continue;
+    }
+    if (!parseCreatedDate(obj.created_time)) unreadable++;
+    obj._clientSlug = clientSlug;
+    leads.push(obj);
+  }
+  return { leads, unreadable };
+}
+
+/**
+ * Fetch leads from all tracker tabs, dedup, tag with clientSlug.
  */
 export async function fetchAllLeads() {
   return (await fetchAllLeadsWithStatus()).leads;
@@ -90,29 +94,54 @@ export async function fetchAllLeads() {
  * Same as fetchAllLeads, but also says which tracker tabs loaded.
  * tabStatus is { [clientSlug]: 'ok' | 'error' }. A tab that fails to load must not be
  * read as "this client has no leads" - callers check tabStatus before judging anything.
+ * tabUnreadable is { [clientSlug]: number of rows that could not be read }.
+ *
+ * One batch request for all tabs. If it fails, each tab is read on its own so one
+ * broken tab does not take every client down.
  */
 export async function fetchAllLeadsWithStatus() {
-  const results = await Promise.allSettled(
-    LEADS_SHEETS.map(async (s) => {
-      const rows = await fetchLeadsSheet(s.sheetId, s.sheetTab);
-      // Tag each row with the client slug from the sheet config
-      rows.forEach((row) => { row._clientSlug = s.clientSlug; });
-      return rows;
-    })
-  );
+  const tabs = LEADS_SHEETS.map((s) => s.sheetTab);
+  let perTab;
+  try {
+    const all = await batchReadTabs(LEADS_TRACKER_ID, tabs, 'FORMATTED_VALUE');
+    perTab = all.map((rows) => ({ ok: true, rows }));
+  } catch (err) {
+    console.error('[leads.js] Batch read failed, reading tabs one by one:', err?.message);
+    perTab = await Promise.all(
+      tabs.map(async (tab) => {
+        try {
+          return { ok: true, rows: await readTab(LEADS_TRACKER_ID, tab, 'FORMATTED_VALUE') };
+        } catch (e) {
+          return { ok: false, error: e };
+        }
+      })
+    );
+  }
 
   const allLeads = [];
   const seen = new Set();
   const tabStatus = {};
+  const tabUnreadable = {};
 
-  results.forEach((r, i) => {
-    tabStatus[LEADS_SHEETS[i].clientSlug] = r.status === 'fulfilled' ? 'ok' : 'error';
-    if (r.status !== 'fulfilled') {
-      console.error(`[leads.js] Tab "${LEADS_SHEETS[i].sheetTab}" failed to load:`, r.reason?.message);
+  perTab.forEach((r, i) => {
+    const { sheetTab, clientSlug } = LEADS_SHEETS[i];
+    let parsed = null;
+    if (r.ok) {
+      try {
+        parsed = readLeadRows(r.rows, clientSlug);
+      } catch (e) {
+        r = { ok: false, error: e };
+      }
+    }
+    if (!r.ok) {
+      tabStatus[clientSlug] = 'error';
+      console.error(`[leads.js] Tab "${sheetTab}" failed to load:`, r.error?.message);
       return;
     }
-    r.value.forEach((lead) => {
-      // Dedup per-client by phone + created_time (scoped so cross-tab leads don't collide)
+    tabStatus[clientSlug] = 'ok';
+    tabUnreadable[clientSlug] = parsed.unreadable;
+    parsed.leads.forEach((lead) => {
+      // Dedup per client by phone + created_time (scoped so cross-tab leads don't collide)
       const key = `${lead._clientSlug}_${lead.phone || lead.email || ''}_${lead.created_time || ''}`;
       if (!seen.has(key)) {
         seen.add(key);
@@ -121,34 +150,20 @@ export async function fetchAllLeadsWithStatus() {
     });
   });
 
-  return { leads: allLeads, tabStatus };
+  return { leads: allLeads, tabStatus, tabUnreadable };
 }
 
 /**
  * Parse a lead row into a clean object
  */
-function parseLead(raw) {
+export function parseLead(raw) {
   const createdTime = raw.created_time || '';
-  let createdDate = '';
-  if (createdTime) {
-    if (createdTime.match(/^\d{4}-/)) {
-      // ISO format: "2026-02-17T22:08:42+0000"
-      // Meta stamps leads in UTC. Bucket by the Sydney date so counts match
-      // the weekly metrics sheets. Date-only values pass through unchanged.
-      const d = createdTime.includes('T')
-        ? new Date(createdTime.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'))
-        : null;
-      createdDate = d && !isNaN(d)
-        ? d.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' })
-        : createdTime.split('T')[0];
-    } else {
-      // DD/MM/YYYY format: "09/03/2026 8:19 PM"
-      const parts = createdTime.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-      if (parts) {
-        createdDate = `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}`;
-      }
-    }
-  }
+  const createdDate = parseCreatedDate(createdTime);
+  // pick_up keeps its old meaning: any text (including TRUE or FALSE) means the lead
+  // was handled by the setter, so a booking with any pick_up value is an SDR booking.
+  // The old reader passed TRUE/FALSE through as text too (parity check, 2026-11-16).
+  // What FALSE should mean is a decision for Karl, not for this reader.
+  const pickUpStatus = String(raw['pick_up'] ?? '').trim();
 
   return {
     createdTime,
@@ -169,15 +184,15 @@ function parseLead(raw) {
     question3: raw.question_3 || '',
     answer3: raw.answer_3 || '',
     // Pipeline stages (truthy = completed that stage)
-    pickUpStatus: String(raw['pick_up'] || '').trim(),
-    pickedUp: !!raw['pick_up'],
+    pickUpStatus,
+    pickedUp: pickUpStatus !== '',
     qualified: !['unqualified', 'fake'].includes(String(raw['pick_up'] || '').trim().toLowerCase()),
     meetingBooked: String(raw['discovery'] || '').toLowerCase() === 'booked',
     qualifiedMeeting: String(raw['discovery'] || '').toLowerCase() === 'booked'
       && !['unqualified', 'fake'].includes(String(raw['pick_up'] || '').trim().toLowerCase()),
     followUp: false,
-    strategyCall: !!raw['sales_call'],
-    closed: !!raw['close'],
+    strategyCall: isTicked(raw['sales_call']),
+    closed: isTicked(raw['close']),
     // Extras
     notes: raw['notes/summary'] || '',
     callDate: raw.call_date || '',
@@ -313,4 +328,42 @@ export function filterLeadsByDays(leads, days) {
  */
 export function filterLeadsByDateRange(leads, since, until) {
   return leads.filter((l) => l.createdDate >= since && l.createdDate <= until);
+}
+
+/**
+ * The only lead fields sent to the browser (Slice 1, AC6). Built from what the pages
+ * render or calculate from (grep of src/components and src/app, 2026-11-16).
+ * Contact details beyond name and email, form answers other than the revenue band,
+ * notes, call links and sales analysis never leave the server.
+ *
+ * Apply this only when leads are serialised for the browser. Server code (verdicts,
+ * health, pipeline stats, dedup) keeps the full parsed lead.
+ */
+export const BROWSER_LEAD_FIELDS = Object.freeze([
+  'createdTime',
+  'createdDate',
+  'adName',
+  'adSetName',
+  'campaignName',
+  'formName',
+  'platform',
+  'fullName',
+  'email',
+  'answer1',
+  'leadScore',
+  'followUp',
+  'pickUpStatus',
+  'pickedUp',
+  'qualified',
+  'meetingBooked',
+  'qualifiedMeeting',
+  'strategyCall',
+  'closed',
+  'clientSlug',
+]);
+
+export function toBrowserLead(lead) {
+  const out = {};
+  for (const f of BROWSER_LEAD_FIELDS) out[f] = lead[f];
+  return out;
 }

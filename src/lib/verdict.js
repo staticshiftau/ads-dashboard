@@ -11,6 +11,7 @@
 
 export const MIN_DAYS = 5;
 export const STOP_MULTIPLE = 2;
+export const PAUSED_STATUSES = new Set(['PAUSED', 'ARCHIVED', 'DELETED']);
 
 export const TARGET_FIELDS = [
   { key: 'costPerMeeting', label: 'cost per booked meeting', kind: 'money' },
@@ -289,8 +290,16 @@ export function buildCampaignReports({
     });
 
     const verdict = campaignVerdict(figures, targets);
-    const adWarning = adWarnings({ verdict, ads: adRows, targets, statusOk, unmatchedMeetings });
-    const stop = stopWarning({ verdict, spend: c.spend, qualifiedMeetings: figures.qualifiedMeetings, targets });
+    // Already switched off in Meta: nothing to do, so no warnings (Slice 1, AC16).
+    // Only these three statuses count. WITH_ISSUES, IN_PROCESS or a missing status
+    // can still be spending, and a missed warning costs more than an extra one.
+    const paused = PAUSED_STATUSES.has(meta.effectiveStatus);
+    const adWarning = paused
+      ? { state: 'campaign_paused', ads: [] }
+      : adWarnings({ verdict, ads: adRows, targets, statusOk, unmatchedMeetings });
+    const stop = paused
+      ? false
+      : stopWarning({ verdict, spend: c.spend, qualifiedMeetings: figures.qualifiedMeetings, targets });
 
     reports.push({
       id: c.id,
@@ -306,6 +315,8 @@ export function buildCampaignReports({
         .sort((a, b) => b.spend - a.spend)
         .map((a) => ({ ...a, share: c.spend > 0 ? a.spend / c.spend : 0 })),
       verdict,
+      paused,
+      effectiveStatus: meta.effectiveStatus || null,
       adWarning,
       stop,
       link: adsManagerLink(accountId, c.id, 'ads'),

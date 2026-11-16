@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, use } from 'react';
+import { apiFetch } from '@/lib/apiFetch';
 import Link from 'next/link';
 import { getClient } from '@/lib/clients';
 import MetricCard from '@/components/MetricCard';
@@ -55,7 +56,7 @@ export default function ClientPage({ params }) {
   async function fetchVerdicts(fresh = false) {
     setVerdictsLoading(true);
     try {
-      const res = await fetch(`/api/verdicts?${rangeParams()}${fresh ? '&fresh=1' : ''}`, { cache: 'no-store' });
+      const res = await apiFetch(`/api/verdicts?${rangeParams()}${fresh ? '&fresh=1' : ''}`, { cache: 'no-store' });
       setVerdicts(res.ok ? await res.json() : { state: 'meta_unavailable' });
     } catch {
       setVerdicts({ state: 'meta_unavailable' });
@@ -73,8 +74,8 @@ export default function ClientPage({ params }) {
       const params = rangeParams();
 
       const [adsRes, leadsRes] = await Promise.all([
-        fetch(`/api/campaigns?${params}`, { cache: 'no-store' }),
-        fetch(`/api/leads?${params}`, { cache: 'no-store' }),
+        apiFetch(`/api/campaigns?${params}`, { cache: 'no-store' }),
+        apiFetch(`/api/leads?${params}`, { cache: 'no-store' }),
       ]);
 
       if (!adsRes.ok) throw new Error('Failed to fetch ads data');
@@ -729,6 +730,14 @@ export default function ClientPage({ params }) {
                 <h2 className="text-sm font-semibold">
                   Leads ({filteredLeads.length})
                 </h2>
+                {leadsData?.tabUnreadable?.[slug] > 0 && (
+                  <p className="text-[11px] mt-1" style={{ color: 'var(--color-yellow)' }}>
+                    {leadsData.tabUnreadable[slug]} tracker{' '}
+                    {leadsData.tabUnreadable[slug] === 1 ? 'row' : 'rows'} could not be read (no
+                    created_time, or one that is not a date). Check the {clientName} tab in the
+                    Leads Tracker.
+                  </p>
+                )}
               </div>
               <LeadsTable leads={filteredLeads} />
             </div>

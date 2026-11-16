@@ -1,71 +1,8 @@
 /**
- * Fetch data from a Google Sheet's "Ad Performance" tab
- * using the Google Visualization API (no API key required if sheet has link sharing).
+ * Shapes Meta daily insight rows into per-ad and per-client summaries.
+ * (The old public-link sheet reader that lived here was removed in Slice 1. Sheet reads go
+ * through src/lib/google.js.)
  */
-export async function fetchSheetData(sheetId, sheetTab = 'Ad Performance') {
-  const encodedTab = encodeURIComponent(sheetTab);
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encodedTab}&headers=1`;
-
-  // Retry up to 3 times with exponential backoff (Google Sheets can rate-limit)
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const res = await fetch(url, {
-        cache: 'no-store',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-      });
-      if (!res.ok) throw new Error(`Sheet fetch failed: ${res.status}`);
-      const text = await res.text();
-      // Google may return HTML instead of JSON if it blocks the request
-      if (text.includes('<!DOCTYPE html>') || text.includes('<html')) {
-        throw new Error('Google returned HTML instead of data — may be rate-limited');
-      }
-      return parseSheetResponse(text);
-    } catch (err) {
-      lastError = err;
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastError;
-}
-
-function parseSheetResponse(text) {
-  // Response is wrapped in: google.visualization.Query.setResponse({...})
-  const jsonStr = text.replace(/^[^(]*\(/, '').replace(/\);?\s*$/, '');
-  const data = JSON.parse(jsonStr);
-
-  if (!data.table || !data.table.rows) {
-    return [];
-  }
-
-  const cols = data.table.cols.map((c) => c.label || '');
-  const rows = data.table.rows.map((row) => {
-    const obj = {};
-    row.c.forEach((cell, i) => {
-      if (!cols[i]) return;
-      let val = cell ? cell.v : null;
-      // Convert Google Date objects to "YYYY-MM-DD"
-      // Handles both Date(year,month,day) and Date(year,month,day,hour,min,sec)
-      if (val && typeof val === 'string' && val.startsWith('Date(')) {
-        const parts = val.match(/Date\((\d+),(\d+),(\d+)(?:,\d+)*\)/);
-        if (parts) {
-          val = `${parts[1]}-${String(Number(parts[2]) + 1).padStart(2, '0')}-${parts[3].padStart(2, '0')}`;
-        }
-      }
-      obj[cols[i]] = val;
-    });
-    return obj;
-  });
-
-  return rows.filter((r) => r.Date); // only rows with a date
-}
 
 /**
  * Aggregate raw daily rows into per-ad summaries

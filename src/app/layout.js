@@ -6,6 +6,7 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata = {
   title: "Meta Ads Dashboard | Static Shift",
   description: "Ad performance dashboard for all Static Shift clients",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }) {
@@ -37,6 +38,15 @@ export default function RootLayout({ children }) {
                 style={{ color: "var(--color-text-muted)" }}
               >
                 <span>Static Shift</span>
+                <form method="POST" action="/api/logout">
+                  <button
+                    type="submit"
+                    className="underline-offset-2 hover:underline"
+                    style={{ color: "var(--color-text-muted)" }}
+                  >
+                    Sign out
+                  </button>
+                </form>
               </div>
             </div>
           </header>

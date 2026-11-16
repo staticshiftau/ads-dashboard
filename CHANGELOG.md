@@ -5,6 +5,21 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-16 - Lock down the dashboard (password, private sheet reads, paused campaigns)
+
+**What:**
+- Team password on every page and `/api` route (`src/proxy.js`, `/login`, POST `/api/logout`). It fails closed: if `DASHBOARD_PASSWORD` is missing or under 12 characters, the site returns 503. Session cookie is signed and expires after 30 days.
+- The browser only gets the lead fields the pages use (`BROWSER_LEAD_FIELDS` in `leads.js`). Phone, notes, sales analysis, call links and other form answers stay on the server.
+- Leads, Settings and Notes are read through the service account (`src/lib/google.js`), not the public link endpoint.
+- Campaigns Meta reports as PAUSED or ARCHIVED get no switch-off or stop warning and are not counted on the overview.
+- Unreadable tracker rows are counted and shown on the client page. Notes show "Notes unavailable" on a failed read.
+
+**Why:** the dashboard was public and returned every lead's contact details. Reading the tracker needed it shared "anyone with the link" (editor). Warnings kept firing on campaigns already paused.
+
+**Found by the old-v-new parity check and fixed:** pick_up TRUE/FALSE are text, so the old meaning was kept. Nine's close column holds "No Show", so only TRUE counts as a close or strategy call. Ange "YYYY-MM-DD HH:MM AEST" timestamps were misparsed (the T in AEST). The ExecLenz tab is titled "Execlenz". Final parity: all four clients and all targets match.
+
+**Affected:** every page and route. Spec and witness: `project-management/projects/active/ads-dashboard-next-actions/tracking.md`.
+
 ## 2026-04-13 — Fix HBL leads not appearing in dashboard
 
 **What:** Fixed Date() regex in `leads.js` and `sheets.js` that failed to parse Google Sheets datetime values with time components.

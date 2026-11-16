@@ -5,6 +5,7 @@ import {
   getPipelineSummary,
   filterLeadsByDays,
   filterLeadsByDateRange,
+  toBrowserLead,
 } from '@/lib/leads';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export async function GET(request) {
 
   try {
     // 1. Fetch all leads from tracker sheets (each tab is tagged with clientSlug)
-    const { leads: rawLeads, tabStatus } = await fetchAllLeadsWithStatus();
+    const { leads: rawLeads, tabStatus, tabUnreadable } = await fetchAllLeadsWithStatus();
 
     // 2. Process leads (clientSlug comes from sheet tab config)
     let leads = processLeads(rawLeads);
@@ -111,13 +112,15 @@ export async function GET(request) {
     });
 
     return NextResponse.json({
-      leads,
+      // Only the allowlisted fields reach the browser (Slice 1, AC6).
+      leads: leads.map(toBrowserLead),
       pipeline,
       clientPipelines,
       adPipelineStats,
       campaignPipelineStats,
       totalLeads: leads.length,
       tabStatus,
+      tabUnreadable,
     }, { headers: headers });
   } catch (error) {
     return NextResponse.json(

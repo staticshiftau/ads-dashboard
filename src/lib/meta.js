@@ -125,10 +125,15 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
 }
 
 /**
- * Fetch every campaign in an ad account with its start time.
- * Returns { [campaignId]: { name, startTime } }, or null if Meta could not be read.
- * Read-only.
+ * Fetch every campaign in an ad account with its start time and status.
+ * Returns { [campaignId]: { name, startTime, effectiveStatus } }, or null if Meta could
+ * not be read. Read-only.
+ *
+ * The /campaigns edge leaves archived campaigns out unless asked, so the status filter
+ * names them (Slice 1, AC15). Meta refuses DELETED in this filter, so a deleted campaign
+ * comes back with no status and keeps its warnings (the safe side).
  */
+const CAMPAIGN_STATUSES = ['ACTIVE', 'PAUSED', 'ARCHIVED', 'IN_PROCESS', 'WITH_ISSUES'];
 const campaignCache = {};
 export async function fetchMetaCampaigns(adAccountId, { fresh = false } = {}) {
   const token = process.env.META_ACCESS_TOKEN;
@@ -139,13 +144,20 @@ export async function fetchMetaCampaigns(adAccountId, { fresh = false } = {}) {
     return cached.data;
   }
 
-  const url = `${META_BASE_URL}/${adAccountId}/campaigns?fields=id,name,start_time&limit=500&access_token=${token}`;
+  const statuses = encodeURIComponent(JSON.stringify(CAMPAIGN_STATUSES));
+  const url =
+    `${META_BASE_URL}/${adAccountId}/campaigns?fields=id,name,start_time,effective_status` +
+    `&effective_status=${statuses}&limit=500&access_token=${token}`;
   const campaigns = await fetchAllPages(url);
   if (!campaigns) return null;
 
   const data = {};
   for (const c of campaigns) {
-    data[c.id] = { name: c.name, startTime: c.start_time || null };
+    data[c.id] = {
+      name: c.name,
+      startTime: c.start_time || null,
+      effectiveStatus: c.effective_status || null,
+    };
   }
   campaignCache[adAccountId] = { data, timestamp: Date.now() };
   return data;

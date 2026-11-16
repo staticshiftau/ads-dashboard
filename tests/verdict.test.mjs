@@ -250,79 +250,204 @@ test('targets: blanks allowed, zero, negative and text rejected', () => {
   assert.ok(validateTargets({ callQualifiedRate: '140' }).error);
 });
 
-// --- AC5: a failed settings read throws, it never reads as "no targets" ---
+// --- Slice 1 AC16: no warnings on a campaign that is already paused ---
+const reportWith = (effectiveStatus) =>
+  buildCampaignReports({ rows, ads: adList, leads: [], campaignsMeta: { c1: { ...meta.c1, effectiveStatus } }, targets: T, rangeDays: 30, today, statusOk: true, accountId: 'act_123' });
+
+for (const status of ['PAUSED', 'ARCHIVED', 'DELETED']) {
+  test(`a ${status} campaign gets no ad or stop warning and adds nothing to the count`, () => {
+    const r = reportWith(status);
+    const c = r.campaigns[0];
+    assert.equal(c.paused, true);
+    assert.equal(c.stop, false);
+    assert.equal(c.adWarning.state, 'campaign_paused');
+    assert.deepEqual(c.adWarning.ads, []);
+    assert.equal(r.warningCount, 0);
+    // The verdict and the numbers still show
+    assert.equal(c.verdict.code, 'improve_cpl');
+    assert.equal(c.spend, 1400);
+  });
+}
+
+for (const status of ['ACTIVE', 'WITH_ISSUES', 'IN_PROCESS', undefined]) {
+  test(`a campaign with status ${status ?? 'missing'} keeps its warnings`, () => {
+    const r = reportWith(status);
+    const c = r.campaigns[0];
+    assert.equal(c.paused, false);
+    assert.equal(c.stop, true);
+    assert.equal(r.warningCount, 2);
+  });
+}
+
+// --- AC5 (phase one) and Slice 1 AC13: failed reads throw, never read as "no data" ---
+// Sheets are read through the service account. These tests swap in a fake client.
 import { readAllSettings } from '../src/lib/settings.js';
 import { fetchAllLeadsWithStatus } from '../src/lib/leads.js';
+import { fetchNotes } from '../src/lib/notes.js';
+import { setSheetsClientForTests } from '../src/lib/google.js';
 
-const gviz = (cols, rows) =>
-  `/*O_o*/\ngoogle.visualization.Query.setResponse(${JSON.stringify({
-    status: 'ok',
-    table: { cols: cols.map((label) => ({ label })), rows: rows.map((r) => ({ c: r.map((v) => (v === null ? null : { v })) })) },
-  })});`;
-const withFetch = async (impl, fn) => {
-  const real = globalThis.fetch;
-  globalThis.fetch = impl;
+/** A fake Sheets client. `tabs` maps tab title -> rows, or an Error to throw. */
+const fakeSheets = (tabs) => ({
+  spreadsheets: {
+    values: {
+      batchGet: async ({ ranges }) => {
+        const valueRanges = ranges.map((r) => {
+          const title = r.replace(/^'|'$/g, '').replace(/''/g, "'");
+          const v = tabs[title];
+          if (v === undefined) throw new Error(`Unable to parse range: ${r}`);
+          if (v instanceof Error) throw v;
+          return { range: r, values: v };
+        });
+        return { data: { valueRanges } };
+      },
+    },
+  },
+});
+const withSheets = async (tabs, fn) => {
+  setSheetsClientForTests(fakeSheets(tabs));
   try {
     return await fn();
   } finally {
-    globalThis.fetch = real;
+    setSheetsClientForTests(null);
+  }
+};
+const withEnv = async (vars, fn) => {
+  const old = {};
+  for (const k of Object.keys(vars)) {
+    old[k] = process.env[k];
+    if (vars[k] === undefined) delete process.env[k];
+    else process.env[k] = vars[k];
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const k of Object.keys(old)) {
+      if (old[k] === undefined) delete process.env[k];
+      else process.env[k] = old[k];
+    }
   }
 };
 const SETTINGS_COLS = ['Date', 'Client', 'CostPerMeeting', 'CostPerQualifiedMeeting', 'CPL', 'CallQualifiedRate', 'LeadQualifiedRate'];
+const LEAD_COLS = ['created_time', 'ad_name', 'campaign_name', 'phone'];
+const leadTab = [LEAD_COLS, ['2026-11-01T00:00:00+0000', 'Ad', 'X', '61400000000']];
 
-test('settings: HTTP failure throws', async () => {
-  await withFetch(async () => ({ ok: false, status: 500, text: async () => '' }), async () => {
+test('google: missing service account credentials throw', async () => {
+  await withEnv({ GOOGLE_SERVICE_ACCOUNT_EMAIL: undefined, GOOGLE_PRIVATE_KEY: undefined }, async () => {
+    await assert.rejects(readAllSettings(), /Settings read failed: Google service account not configured/);
+    await assert.rejects(fetchNotes('x'), /service account not configured/);
+    const { tabStatus } = await fetchAllLeadsWithStatus();
+    assert.ok(Object.values(tabStatus).every((s) => s === 'error'));
+  });
+});
+
+test('settings: Sheets API error throws', async () => {
+  await withSheets({ Settings: new Error('500 backend error') }, async () => {
     await assert.rejects(readAllSettings(), /Settings read failed/);
   });
 });
 
-test('settings: an HTML page instead of data throws', async () => {
-  await withFetch(async () => ({ ok: true, text: async () => '<!DOCTYPE html><html></html>' }), async () => {
+test('settings: missing tab throws', async () => {
+  await withSheets({}, async () => {
     await assert.rejects(readAllSettings(), /Settings read failed/);
   });
 });
 
-test('settings: a gviz error throws', async () => {
-  await withFetch(async () => ({ ok: true, text: async () => 'x({"status":"error"});' }), async () => {
-    await assert.rejects(readAllSettings(), /Settings read failed/);
-  });
-});
-
-test('settings: wrong tab served (no Client column) throws', async () => {
-  await withFetch(async () => ({ ok: true, text: async () => gviz(['Date', 'Note'], [['1/1/2026', 'hi']]) }), async () => {
+test('settings: wrong headers (no Client column) throws', async () => {
+  await withSheets({ Settings: [['Date', 'Note'], ['1/1/2026', 'hi']] }, async () => {
     await assert.rejects(readAllSettings(), /missing or has the wrong headers/);
   });
 });
 
 test('settings: the last row per client wins and blanks stay blank', async () => {
-  const body = gviz(SETTINGS_COLS, [
-    ['01/11/2026, 09:00', 'execlenz', 300, 400, 100, 70, 60],
-    ['02/11/2026, 09:00', 'nine-advisory', null, 600, 82, null, null],
-    ['03/11/2026, 09:00', 'execlenz', null, 500, 150, null, null],
-  ]);
-  await withFetch(async () => ({ ok: true, text: async () => body }), async () => {
+  await withSheets(
+    {
+      Settings: [
+        SETTINGS_COLS,
+        ['01/11/2026, 09:00', 'execlenz', 300, 400, 100, 70, 60],
+        ['02/11/2026, 09:00', 'nine-advisory', '', 600, 82],
+        ['03/11/2026, 09:00', 'execlenz', '', 500, 150, '', ''],
+      ],
+    },
+    async () => {
+      const all = await readAllSettings();
+      assert.deepEqual(all.execlenz, { costPerMeeting: null, costPerQualifiedMeeting: 500, cpl: 150, callQualifiedRate: null, leadQualifiedRate: null });
+      assert.equal(all['nine-advisory'].cpl, 82);
+      assert.equal(all['nine-advisory'].callQualifiedRate, null);
+    }
+  );
+});
+
+test('settings: a formatted "$150.00" or "40%" target still reads as a number', async () => {
+  await withSheets({ Settings: [SETTINGS_COLS, ['x', 'nine-advisory', '', '$350.00', '$1,150', '40%', '']] }, async () => {
     const all = await readAllSettings();
-    assert.deepEqual(all.execlenz, { costPerMeeting: null, costPerQualifiedMeeting: 500, cpl: 150, callQualifiedRate: null, leadQualifiedRate: null });
-    assert.equal(all['nine-advisory'].cpl, 82);
+    assert.equal(all['nine-advisory'].costPerQualifiedMeeting, 350);
+    assert.equal(all['nine-advisory'].cpl, 1150);
+    assert.equal(all['nine-advisory'].callQualifiedRate, 40);
   });
 });
 
-// --- AC5a: a tab that fails to load is reported, not read as zero leads ---
+test('notes: Sheets API error throws, never an empty list', async () => {
+  await withSheets({ Notes: new Error('500 backend error') }, async () => {
+    await assert.rejects(fetchNotes('nine-advisory'));
+  });
+});
+
+test('notes: wrong headers throw; good rows come back newest first', async () => {
+  await withSheets({ Notes: [['Date', 'Thing'], ['1/1/2026', 'x']] }, async () => {
+    await assert.rejects(fetchNotes('x'), /missing its Client or Note header/);
+  });
+  await withSheets(
+    { Notes: [['Date', 'Client', 'Note'], ['1/11/2026', 'nine-advisory', 'first'], ['2/11/2026', 'execlenz', 'other'], ['3/11/2026', 'nine-advisory', 'second']] },
+    async () => {
+      const notes = await fetchNotes('nine-advisory');
+      assert.deepEqual(notes.map((n) => n.note), ['second', 'first']);
+    }
+  );
+});
+
+// --- AC5a (phase one): a tab that fails to load is reported, not read as zero leads ---
 test('leads: a failed tab is marked error and the others still load', async () => {
-  const ok = gviz(['created_time', 'campaign_name'], [['2026-11-01T00:00:00+0000', 'X']]);
-  await withFetch(
-    async (url) => {
-      if (String(url).includes('Nine%20Advisory')) throw new Error('network down');
-      if (String(url).includes('ExecLenz')) return { ok: true, text: async () => 'x({"status":"error"});' };
-      return { ok: true, text: async () => ok };
+  await withSheets(
+    {
+      'Static Shift': leadTab,
+      'Angela Henderson': leadTab,
+      'Nine Advisory': new Error('network down'),
+      Execlenz: [['Date', 'Client', 'Note'], ['1/1/2026', 'x', 'y']], // wrong tab: missing headers
     },
     async () => {
       const { leads, tabStatus } = await fetchAllLeadsWithStatus();
       assert.equal(tabStatus['nine-advisory'], 'error');
       assert.equal(tabStatus.execlenz, 'error');
       assert.equal(tabStatus['static-shift'], 'ok');
+      assert.equal(tabStatus['ange-henderson'], 'ok');
       assert.ok(leads.length > 0);
       assert.ok(!leads.some((l) => l._clientSlug === 'nine-advisory'));
     }
   );
+});
+
+test('leads: one batch read when every tab is fine, with unreadable rows counted', async () => {
+  let calls = 0;
+  const tabs = {
+    'Static Shift': leadTab,
+    'Angela Henderson': leadTab,
+    'Nine Advisory': [...leadTab, ['Someone typed a name here', '', '', '']],
+    Execlenz: leadTab,
+  };
+  const client = fakeSheets(tabs);
+  const realBatch = client.spreadsheets.values.batchGet;
+  client.spreadsheets.values.batchGet = async (args) => {
+    calls++;
+    return realBatch(args);
+  };
+  setSheetsClientForTests(client);
+  try {
+    const { tabStatus, tabUnreadable } = await fetchAllLeadsWithStatus();
+    assert.equal(calls, 1);
+    assert.ok(Object.values(tabStatus).every((s) => s === 'ok'));
+    assert.equal(tabUnreadable['nine-advisory'], 1);
+    assert.equal(tabUnreadable['static-shift'], 0);
+  } finally {
+    setSheetsClientForTests(null);
+  }
 });

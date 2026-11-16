@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/apiFetch';
 
 const FIELDS = [
   { key: 'costPerMeeting', label: 'Cost / booked meeting', kind: 'money' },
@@ -28,7 +29,7 @@ export default function ClientSettings({ slug, onSaved }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/settings?client=${slug}&t=${Date.now()}`, { cache: 'no-store' });
+        const res = await apiFetch(`/api/settings?client=${slug}&t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
         if (cancelled) return;
         if (!res.ok) {
@@ -54,7 +55,7 @@ export default function ClientSettings({ slug, onSaved }) {
     setSaving(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/settings', {
+      const res = await apiFetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client: slug, targets: form }),

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/apiFetch';
 
 const VISIBLE_COUNT = 3;
 
@@ -24,15 +25,20 @@ export default function CampaignNotes({ clientSlug }) {
   async function fetchNotes() {
     setLoading(true);
     try {
-      const res = await fetch(`/api/notes?client=${clientSlug}&t=${Date.now()}`, {
+      const res = await apiFetch(`/api/notes?client=${clientSlug}&t=${Date.now()}`, {
         cache: 'no-store',
       });
       if (res.ok) {
         const data = await res.json();
         setNotes(data.notes || []);
+      } else {
+        // A failed read is not "no notes" (Slice 1, AC13).
+        setNotes([]);
+        setError('Notes unavailable. The Notes tab could not be read.');
       }
     } catch (e) {
       console.error('Failed to fetch notes:', e);
+      setError('Notes unavailable. The Notes tab could not be read.');
     } finally {
       setLoading(false);
     }
@@ -50,7 +56,7 @@ export default function CampaignNotes({ clientSlug }) {
     const displayDate = `${parseInt(d)}/${parseInt(m)}/${y}`;
 
     try {
-      const res = await fetch('/api/notes', {
+      const res = await apiFetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
