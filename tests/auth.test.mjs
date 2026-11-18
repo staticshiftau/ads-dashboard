@@ -6,6 +6,8 @@ import {
   verifyToken,
   checkPassword,
   safeNext,
+  serviceTokenConfigured,
+  checkServiceToken,
   MAX_AGE_SECONDS,
 } from '../src/lib/auth.js';
 
@@ -98,4 +100,37 @@ test('AC2: next refuses other sites', () => {
 test('AC2: next never sends someone back to the login page', () => {
   assert.equal(safeNext('/login', ORIGIN), '/');
   assert.equal(safeNext('/api/login', ORIGIN), '/');
+});
+
+const SVC = 'a'.repeat(64);
+
+test('health token: missing or short token is not configured', () => {
+  assert.equal(serviceTokenConfigured(undefined), false);
+  assert.equal(serviceTokenConfigured(''), false);
+  assert.equal(serviceTokenConfigured('a'.repeat(31)), false);
+  assert.equal(serviceTokenConfigured('a'.repeat(32)), true);
+});
+
+test('health token: the right Bearer header passes', async () => {
+  assert.equal(await checkServiceToken(`Bearer ${SVC}`, SVC), true);
+  assert.equal(await checkServiceToken(`bearer ${SVC}`, SVC), true);
+});
+
+test('health token: wrong, bare, empty or missing header fails', async () => {
+  assert.equal(await checkServiceToken(`Bearer ${'b'.repeat(64)}`, SVC), false);
+  assert.equal(await checkServiceToken(SVC, SVC), false);
+  assert.equal(await checkServiceToken('Bearer ', SVC), false);
+  assert.equal(await checkServiceToken('', SVC), false);
+  assert.equal(await checkServiceToken(null, SVC), false);
+  assert.equal(await checkServiceToken(undefined, SVC), false);
+});
+
+test('health token: fails closed when the env var is missing or short', async () => {
+  assert.equal(await checkServiceToken('Bearer ', ''), false);
+  assert.equal(await checkServiceToken('Bearer undefined', undefined), false);
+  assert.equal(await checkServiceToken('Bearer short', 'short'), false);
+});
+
+test('health token: the team password is not a health token', async () => {
+  assert.equal(await checkServiceToken(`Bearer ${PW}`, SVC), false);
 });

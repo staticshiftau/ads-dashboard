@@ -92,3 +92,27 @@ export function safeNext(next, origin) {
   if (url.pathname === '/login' || url.pathname === '/api/login') return '/';
   return `${url.pathname}${url.search}`;
 }
+
+/**
+ * Health-check token: lets the n8n "Dashboard Health Check" workflow call
+ * /api/health without a browser session. A separate secret from the team
+ * password (HEALTH_CHECK_TOKEN), sent as `Authorization: Bearer <token>`, and
+ * honoured by the proxy for /api/health only. Missing or short means no token
+ * access at all (fails closed).
+ */
+export const MIN_SERVICE_TOKEN_LENGTH = 32;
+
+export function serviceTokenConfigured(token) {
+  return typeof token === 'string' && token.length >= MIN_SERVICE_TOKEN_LENGTH;
+}
+
+export async function checkServiceToken(authorizationHeader, token) {
+  if (!serviceTokenConfigured(token) || typeof authorizationHeader !== 'string') return false;
+  const match = /^Bearer (.+)$/i.exec(authorizationHeader);
+  if (!match) return false;
+  const [a, b] = await Promise.all([
+    hmacHex('ss-dash-compare', match[1]),
+    hmacHex('ss-dash-compare', token),
+  ]);
+  return safeEqual(a, b);
+}

@@ -5,6 +5,16 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-19 - Health check token for n8n
+
+**What:** `/api/health` also accepts `Authorization: Bearer {HEALTH_CHECK_TOKEN}` (`src/proxy.js`, `checkServiceToken` in `src/lib/auth.js`). The token opens that one route only, must be 32 characters or more, and fails closed if the env var is missing.
+
+**Why:** the 16 Nov lockdown put `/api/health` behind the team password, so the nightly n8n "Static Shift - Dashboard Health Check" workflow failed with a 401 on 16, 17 and 18 Nov.
+
+**Affected:** `src/proxy.js`, `src/lib/auth.js`, `tests/auth.test.mjs` (five new tests). New Vercel env var `HEALTH_CHECK_TOKEN`. n8n credential "Ads Dashboard Health Check Token" on workflow `CE6xpd0lPBgrPntS`.
+
+---
+
 ## 2026-11-16 - Lock down the dashboard (password, private sheet reads, paused campaigns)
 
 **What:**
