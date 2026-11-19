@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useRef, use } from 'react';
 import { apiFetch } from '@/lib/apiFetch';
 import Link from 'next/link';
 import { getClient } from '@/lib/clients';
 import MetricCard from '@/components/MetricCard';
 import AdTable from '@/components/AdTable';
-import { matchLeadsToAds } from '@/lib/adGroups';
+import { matchLeadsToAds, adsNeedingReplacement, replacementSpendFloor } from '@/lib/adGroups';
 import CampaignTable from '@/components/CampaignTable';
 import SpendLeadsChart from '@/components/SpendLeadsChart';
 import PipelineFunnel from '@/components/PipelineFunnel';
@@ -15,6 +15,9 @@ import LeadsMeetingsChart from '@/components/LeadsMeetingsChart';
 import CampaignNotes from '@/components/CampaignNotes';
 import CampaignVerdict from '@/components/CampaignVerdict';
 import ClientSettings from '@/components/ClientSettings';
+
+// "All" on the date picker is also 365 days.
+const HISTORY_DAYS = 365;
 
 export default function ClientPage({ params }) {
   const { slug } = use(params);
@@ -33,6 +36,9 @@ export default function ClientPage({ params }) {
   const [showZeroLeadAds, setShowZeroLeadAds] = useState(false);
   // Held here, not in the table, so it survives a change of date range or tab.
   const [adLevel, setAdLevel] = useState('ads'); // 'ads' | 'copyFormat' | 'copy'
+  // The last 12 months of ads and leads, whatever the date picker says. "Need Replacement"
+  // is judged on an ad's whole run. { status: 'loading' | 'ok' | 'error', ads, leads }
+  const [history, setHistory] = useState({ status: 'loading' });
   const [lastUpdated, setLastUpdated] = useState(null);
 
   // Custom date range
@@ -43,6 +49,30 @@ export default function ClientPage({ params }) {
   useEffect(() => {
     fetchData();
   }, [slug, days, dateMode, customFrom, customTo]);
+
+  const historyFor = useRef(null);
+
+  // Loads on its own so a slow 12-month read never holds up the page. A failed read is
+  // an error, never "no ads need replacing".
+  async function fetchHistory() {
+    setHistory({ status: 'loading' });
+    try {
+      const q = `client=${slug}&days=${HISTORY_DAYS}&t=${Date.now()}`;
+      const [adsRes, leadsRes] = await Promise.all([
+        apiFetch(`/api/campaigns?${q}`, { cache: 'no-store' }),
+        apiFetch(`/api/leads?${q}`, { cache: 'no-store' }),
+      ]);
+      if (!adsRes.ok || !leadsRes.ok) throw new Error('history unavailable');
+      const adsJson = await adsRes.json();
+      const leadsJson = await leadsRes.json();
+      if (adsJson.metaStatus === 'error' || leadsJson.tabStatus?.[slug] !== 'ok') {
+        throw new Error('history unavailable');
+      }
+      setHistory({ status: 'ok', ads: adsJson.ads || [], leads: leadsJson.leads || [] });
+    } catch {
+      setHistory({ status: 'error' });
+    }
+  }
 
   function rangeParams() {
     let params = `client=${slug}&t=${Date.now()}`;
@@ -84,6 +114,14 @@ export default function ClientPage({ params }) {
       if (!adsRes.ok) throw new Error('Failed to fetch ads data');
       const adsJson = await adsRes.json();
       setData(adsJson);
+
+      // Read the 12-month history once per client (and again on Refresh), and only when
+      // something is running: with no active ad there is nothing to replace.
+      if (historyFor.current !== slug || fresh === true) {
+        historyFor.current = slug;
+        if ((adsJson.summary?.activeAds || 0) > 0) fetchHistory();
+        else setHistory({ status: 'ok', ads: [], leads: [] });
+      }
 
       if (leadsRes.ok) {
         const leadsJson = await leadsRes.json();
@@ -140,7 +178,17 @@ export default function ClientPage({ params }) {
 
   // Split ads into performing vs not
   const leadAds = ads.filter((a) => a.totalLeads > 0);
-  const zeroLeadAds = ads.filter((a) => a.totalLeads === 0 && a.totalSpend > 0);
+  // "Need Replacement" is only ads still running that have spent more than double the
+  // cost-per-lead target since their last lead. Paused ads and ads that have barely
+  // spent are left out; an ad with earlier leads that has gone quiet is included.
+  // It reads the ad's whole run (last 12 months), NOT the date picker (Karl, 2026-11-19),
+  // and waits for the targets so nothing is flagged against a made-up number.
+  const cplTarget = verdicts?.targets?.cpl;
+  const replaceFloor = replacementSpendFloor(cplTarget);
+  const replaceState =
+    history.status === 'error' ? 'error' : history.status === 'ok' && verdicts ? 'ok' : 'loading';
+  const zeroLeadAds =
+    replaceState === 'ok' ? adsNeedingReplacement(history.ads, history.leads, cplTarget) : [];
 
   // Apply qualified filter to leads
   const filteredLeads = leads.filter((l) => {
@@ -549,13 +597,18 @@ export default function ClientPage({ params }) {
                           style={{ background: 'var(--color-red)' }}
                         />
                         <h3 className="text-sm font-semibold">
-                          Need Replacement ({zeroLeadAds.length})
+                          Need Replacement ({replaceState === 'ok' ? zeroLeadAds.length : replaceState === 'error' ? '?' : '...'})
                         </h3>
+                        <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
+                          Active, and over ${replaceFloor.toFixed(0)} spent since its last lead (2x CPL
+                          target{cplTarget > 0 ? '' : ', no target set so $50 is assumed'}). Last 12 months, not the
+                          dates above.
+                        </span>
                       </div>
                       <div className="flex items-center gap-2">
                         {!showZeroLeadAds && zeroLeadAds.length > 0 && (
                           <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
-                            ${zeroLeadAds.reduce((s, a) => s + a.totalSpend, 0).toFixed(2)} total spent
+                            ${zeroLeadAds.reduce((s, a) => s + a.spendSinceLastLead, 0).toFixed(2)} spent without a lead
                           </span>
                         )}
                         <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
@@ -566,7 +619,7 @@ export default function ClientPage({ params }) {
                     {showZeroLeadAds && zeroLeadAds.length > 0 && (
                       <div className="space-y-2 mt-3">
                         {zeroLeadAds
-                          .sort((a, b) => b.totalSpend - a.totalSpend)
+                          .sort((a, b) => b.spendSinceLastLead - a.spendSinceLastLead)
                           .map((ad, i) => (
                             <div
                               key={i}
@@ -578,10 +631,12 @@ export default function ClientPage({ params }) {
                               </span>
                               <div className="flex items-center gap-3">
                                 <span style={{ color: 'var(--color-red)' }}>
-                                  0 leads
+                                  {ad.totalLeads === 0
+                                    ? '0 leads'
+                                    : `${ad.totalLeads} ${ad.totalLeads === 1 ? 'lead' : 'leads'}, last ${ad.lastLeadDate}`}
                                 </span>
                                 <span style={{ color: 'var(--color-text-muted)' }}>
-                                  ${ad.totalSpend.toFixed(2)} spent
+                                  ${ad.spendSinceLastLead.toFixed(2)} {ad.totalLeads === 0 ? 'spent' : 'since'}
                                 </span>
                               </div>
                             </div>
@@ -591,9 +646,13 @@ export default function ClientPage({ params }) {
                     {zeroLeadAds.length === 0 && (
                       <div
                         className="text-xs py-3"
-                        style={{ color: 'var(--color-text-muted)' }}
+                        style={{ color: replaceState === 'error' ? 'var(--color-yellow)' : 'var(--color-text-muted)' }}
                       >
-                        All ads are generating leads
+                        {replaceState === 'ok' &&
+                          `No active ad has spent over $${replaceFloor.toFixed(0)} since its last lead`}
+                        {replaceState === 'loading' && "Reading each ad's last 12 months..."}
+                        {replaceState === 'error' &&
+                          "Could not read the last 12 months of ads and leads, so this list is unknown. Press Refresh to try again."}
                       </div>
                     )}
                   </div>

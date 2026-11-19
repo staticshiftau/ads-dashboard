@@ -5,6 +5,7 @@ import {
   fetchMetaAdStatuses,
   applyMetaStatuses,
   getNewAdsFromMeta,
+  fetchMetaInsights,
 } from '../src/lib/meta.js';
 
 process.env.META_ACCESS_TOKEN = 'test-token';
@@ -129,6 +130,23 @@ test('a client with a campaign filter asks Meta for those campaigns only, and st
     await fetchMetaAdStatuses('act_nofilter_test', null, { fresh: true });
     assert.doesNotMatch(noFilter.calls[0], /filtering/);
     noFilter.restore();
+  } finally {
+    stub.restore();
+  }
+});
+
+test('insights for a client with a campaign filter ask Meta for those campaigns only', async () => {
+  const stub = stubFetch(() => ok([]));
+  try {
+    await fetchMetaInsights('act_insights_filter', 30, { campaignFilter: 'Mastermind' });
+    assert.equal(stub.calls.length, 2);
+    for (const call of stub.calls) {
+      assert.ok(decodeURIComponent(call).includes('filtering=[{"field":"campaign.name","operator":"CONTAIN","value":"Mastermind"}]'), call);
+    }
+    const plain = stubFetch(() => ok([]));
+    await fetchMetaInsights('act_insights_plain', 30, {});
+    for (const call of plain.calls) assert.ok(!call.includes('filtering'));
+    plain.restore();
   } finally {
     stub.restore();
   }

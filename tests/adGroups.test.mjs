@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchLeadsToAds, parseAdName, rollUpAds } from '../src/lib/adGroups.js';
+import {
+  matchLeadsToAds,
+  parseAdName,
+  rollUpAds,
+  needsReplacement,
+  replacementSpendFloor,
+  adsNeedingReplacement,
+} from '../src/lib/adGroups.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/ad-groups.json', import.meta.url)));
 const liveNames = JSON.parse(
@@ -407,4 +414,75 @@ test('AC19 mechanism: "Recover 200-500k profit (direct)" rolls up four formats, 
 test('rollUpAds copes with no ads', () => {
   assert.deepEqual(rollUpAds([], 'copy'), []);
   assert.deepEqual(rollUpAds(undefined, 'copyFormat'), []);
+});
+
+// ---------- Need Replacement ----------
+
+const day = (date, spend) => ({ date, spend });
+
+test('last lead date and spend since the last lead come out of the match', () => {
+  const a1 = ad({
+    totalSpend: 500,
+    dailyData: [day('2026-11-01', 100), day('2026-11-02', 100), day('2026-11-03', 100), day('2026-11-04', 200)],
+  });
+  const noLeads = ad({ adName: 'Quiet | Gmail', totalSpend: 320, dailyData: [day('2026-11-01', 320)] });
+  const { ads } = matchLeadsToAds(
+    [a1, noLeads],
+    [lead({ createdDate: '2026-11-01' }), lead({ createdDate: '2026-11-02' })]
+  );
+  assert.equal(ads[0].lastLeadDate, '2026-11-02');
+  assert.equal(ads[0].spendSinceLastLead, 300, 'only days after the last lead');
+  assert.equal(ads[1].lastLeadDate, null);
+  assert.equal(ads[1].spendSinceLastLead, 320, 'no lead in the range: everything it spent');
+});
+
+test('needs replacement: active, and more than double the CPL target spent since its last lead', () => {
+  const base = { status: 'ACTIVE', totalLeads: 0, spendSinceLastLead: 301 };
+  assert.equal(needsReplacement(base, 150), true);
+  assert.equal(needsReplacement({ ...base, spendSinceLastLead: 300 }, 150), false, 'exactly double is not more than double');
+  assert.equal(needsReplacement({ ...base, spendSinceLastLead: 143.59 }, 150), false, 'has barely spent');
+  assert.equal(needsReplacement({ ...base, status: 'PAUSED' }, 150), false, 'already switched off');
+  assert.equal(needsReplacement({ ...base, status: 'ARCHIVED' }, 150), false);
+  assert.equal(needsReplacement({ ...base, status: 'IN REVIEW' }, 150), false);
+});
+
+test('needs replacement: an ad WITH leads still qualifies once it has gone quiet (Karl, 2026-11-19)', () => {
+  const hadLeads = { status: 'ACTIVE', totalLeads: 4, spendSinceLastLead: 450 };
+  assert.equal(needsReplacement(hadLeads, 150), true);
+  assert.equal(needsReplacement({ ...hadLeads, spendSinceLastLead: 120 }, 150), false, 'still producing');
+});
+
+test('needs replacement: with no CPL target the floor is double $50', () => {
+  const ad0 = { status: 'ACTIVE', totalLeads: 0 };
+  for (const noTarget of [undefined, null, 0, '', NaN]) {
+    assert.equal(replacementSpendFloor(noTarget), 100);
+    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 100.01 }, noTarget), true);
+    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 100 }, noTarget), false);
+  }
+  assert.equal(replacementSpendFloor(150), 300);
+  assert.equal(replacementSpendFloor('120'), 240);
+});
+
+test('needs replacement falls back to total spend when the ad has no spend-since figure', () => {
+  assert.equal(needsReplacement({ status: 'ACTIVE', totalLeads: 0, totalSpend: 400 }, 150), true);
+});
+
+test('adsNeedingReplacement works from full history: matches, filters and sorts by spend since the last lead', () => {
+  const quiet = ad({
+    adName: 'Quiet | Gmail',
+    totalSpend: 900,
+    dailyData: [{ date: '2026-09-01', spend: 500 }, { date: '2026-11-10', spend: 400 }],
+  });
+  const dead = ad({ adName: 'Dead | Gmail', totalSpend: 700, dailyData: [{ date: '2026-11-01', spend: 700 }] });
+  const fine = ad({ adName: 'Fine | Gmail', totalSpend: 800, dailyData: [{ date: '2026-11-01', spend: 800 }] });
+  const paused = ad({ adName: 'Off | Gmail', totalSpend: 5000, status: 'PAUSED' });
+  const leads = [
+    lead({ adName: 'Quiet | Gmail', createdDate: '2026-09-01' }),
+    lead({ adName: 'Fine | Gmail', createdDate: '2026-11-18' }),
+  ];
+  const got = adsNeedingReplacement([quiet, dead, fine, paused], leads, 150);
+  assert.deepEqual(got.map((a) => a.adName), ['Dead | Gmail', 'Quiet | Gmail']);
+  assert.equal(got[1].spendSinceLastLead, 400);
+  assert.equal(got[1].totalLeads, 1);
+  assert.deepEqual(adsNeedingReplacement(undefined, undefined, 150), []);
 });

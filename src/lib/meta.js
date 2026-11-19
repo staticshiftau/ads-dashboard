@@ -88,6 +88,17 @@ async function fetchAllPages(url) {
   return results;
 }
 
+/**
+ * Ask Meta for one client's campaigns only (shared ad accounts). Meta's CONTAIN may be
+ * looser than ours, so callers still filter exactly on what comes back.
+ */
+function campaignFilterParam(campaignFilter) {
+  if (!campaignFilter) return '';
+  return `&filtering=${encodeURIComponent(
+    JSON.stringify([{ field: 'campaign.name', operator: 'CONTAIN', value: campaignFilter }])
+  )}`;
+}
+
 // A 4:5 still big enough to open large. Image ads also return the full-size image.
 const CREATIVE_FIELDS =
   'creative.thumbnail_width(540).thumbnail_height(675){thumbnail_url,image_url,video_id,object_type,asset_feed_spec{videos}}';
@@ -128,11 +139,7 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
   // Ask Meta for the client's campaigns only. Ange's account holds over 6,500 ads: unfiltered,
   // this call took 16 seconds, and 88 with pictures (measured 19 Nov 2026). Meta's CONTAIN
   // may be looser than ours, so the exact filter below still runs.
-  const filtering = campaignFilter
-    ? `&filtering=${encodeURIComponent(
-        JSON.stringify([{ field: 'campaign.name', operator: 'CONTAIN', value: campaignFilter }])
-      )}`
-    : '';
+  const filtering = campaignFilterParam(campaignFilter);
   const base = `${META_BASE_URL}/${adAccountId}/ads?limit=500&access_token=${token}${filtering}&fields=id,name,effective_status,campaign{id,name}`;
   // The ad picture rides on this call (no extra request). If Meta refuses the creative
   // fields, ask again without them: statuses must never depend on pictures.
@@ -253,6 +260,8 @@ export async function fetchMetaInsights(adAccountId, days = 30, { since: sincePa
     `${META_BASE_URL}/${adAccountId}/insights` +
     `?level=ad&time_increment=1&limit=500` +
     `&time_range=${timeRange}` +
+    // Without this, a 12-month read of Ange's account (6,500 ads) timed out (19 Nov 2026).
+    campaignFilterParam(campaignFilter) +
     `&access_token=${token}`;
 
   // Spend and actions are fetched separately. On some accounts (Ange's, Oct 2026)

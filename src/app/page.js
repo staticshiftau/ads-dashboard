@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '@/lib/apiFetch';
 import { clients } from '@/lib/clients';
 import ClientCard from '@/components/ClientCard';
 import AdTable from '@/components/AdTable';
-import { matchLeadsToAds } from '@/lib/adGroups';
+import { matchLeadsToAds, adsNeedingReplacement } from '@/lib/adGroups';
 import CampaignTable from '@/components/CampaignTable';
 import PipelineFunnel from '@/components/PipelineFunnel';
 import LeadsTable from '@/components/LeadsTable';
@@ -30,6 +30,45 @@ export default function Home() {
   useEffect(() => {
     fetchData();
   }, [days, dateMode, customFrom, customTo]);
+
+  // "Need attention" on the cards is judged on each ad's whole run (last 12 months),
+  // whatever the date picker says. Loaded once, on its own, so it never holds up the page.
+  // null = not known (still loading, or the read failed): the card then says nothing.
+  const [history, setHistory] = useState(null);
+  const historyStarted = useRef(false);
+
+  // Only clients with something running are read: with no active ad there is nothing to
+  // replace, and a 12-month read of a big account is slow.
+  async function fetchHistory(clientsNow) {
+    try {
+      const running = clientsNow.filter((d) => (d.summary?.activeAds || 0) > 0);
+      if (running.length === 0) return setHistory({ clients: [], leads: null });
+      const t = Date.now();
+      const [leadsRes, ...adsRes] = await Promise.all([
+        apiFetch(`/api/leads?days=365&t=${t}`, { cache: 'no-store' }),
+        ...running.map((d) =>
+          apiFetch(`/api/campaigns?client=${d.client.slug}&days=365&t=${t}`, { cache: 'no-store' })
+        ),
+      ]);
+      const clients = [];
+      for (const res of adsRes) if (res.ok) clients.push(await res.json());
+      setHistory({ clients, leads: leadsRes.ok ? await leadsRes.json() : null });
+    } catch {
+      setHistory(null);
+    }
+  }
+
+  function replacementCount(slug) {
+    const now = data?.find?.((d) => d.client?.slug === slug);
+    if (now?.metaStatus === 'ok' && (now.summary?.activeAds || 0) === 0) return 0;
+    const client = history?.clients?.find?.((d) => d.client?.slug === slug);
+    const verdict = verdicts?.[slug];
+    if (!client || client.metaStatus !== 'ok') return null;
+    if (history.leads?.tabStatus?.[slug] !== 'ok' || !verdict) return null;
+    const cplTarget = verdict.state === 'ok' ? verdict.targets?.cpl : undefined;
+    const leads = (history.leads.leads || []).filter((l) => l.clientSlug === slug);
+    return adsNeedingReplacement(client.ads || [], leads, cplTarget).length;
+  }
 
   // Warning counts on the cards always use the last 30 days, whatever the date picker says.
   async function fetchVerdicts() {
@@ -63,6 +102,10 @@ export default function Home() {
       if (!adsRes.ok) throw new Error('Failed to fetch');
       const adsJson = await adsRes.json();
       setData(adsJson);
+      if (!historyStarted.current && Array.isArray(adsJson)) {
+        historyStarted.current = true;
+        fetchHistory(adsJson);
+      }
 
       if (leadsRes.ok) {
         const leadsJson = await leadsRes.json();
@@ -512,6 +555,7 @@ export default function Home() {
                   metaStatus={d.metaStatus}
                   metaFetchedAt={d.metaFetchedAt}
                   verdict={verdicts?.[d.client.slug]}
+                  replacementCount={replacementCount(d.client.slug)}
                 />
               ))}
             </div>

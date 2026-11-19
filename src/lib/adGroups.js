@@ -138,11 +138,26 @@ export function matchLeadsToAds(ads, leads) {
     const counts = emptyCounts();
     for (const k of kept) addLead(counts, k.lead);
 
+    // When this ad last produced a lead, and what it has spent since. Days are whole
+    // days, so spend on the day of the last lead is not counted against the ad.
+    const lastLeadDate = kept.reduce(
+      (max, k) => (k.lead.createdDate && (max === null || k.lead.createdDate > max) ? k.lead.createdDate : max),
+      null
+    );
+    const spendSinceLastLead =
+      lastLeadDate === null
+        ? slot.ad.totalSpend || 0
+        : (slot.ad.dailyData || [])
+            .filter((d) => d.date > lastLeadDate)
+            .reduce((sum, d) => sum + (Number(d.spend) || 0), 0);
+
     return withRatios({
       ...slot.ad,
       campaignName,
       adSetName,
       ...counts,
+      lastLeadDate,
+      spendSinceLastLead,
       sharesNameWith: slot.sharesNameWith,
     });
   });
@@ -317,4 +332,48 @@ export function rollUpAds(ads, level) {
   return [...bucket(tagged, (a) => `${a._parsed.copyKey}|format:${a._parsed.formatKey}`)].map(
     ([key, members]) => strip(summarise(`copy:${key}`, 'copyFormat', members))
   );
+}
+
+// ---------- Need Replacement ----------
+
+const DEFAULT_CPL_FOR_REPLACEMENT = 50;
+const REPLACEMENT_MULTIPLE = 2;
+
+/**
+ * How much an ad may spend without a lead before it is worth replacing: double the
+ * client's cost-per-lead target, or double $50 when no target is set.
+ */
+export function replacementSpendFloor(cplTarget) {
+  const target = Number(cplTarget);
+  const cpl = Number.isFinite(target) && target > 0 ? target : DEFAULT_CPL_FOR_REPLACEMENT;
+  return REPLACEMENT_MULTIPLE * cpl;
+}
+
+/**
+ * An ad belongs under "Need Replacement" when it is still running and has spent more
+ * than double the cost-per-lead target since its last lead (Karl, 2026-11-19).
+ *
+ * - An ad already switched off needs no action.
+ * - An ad that has barely spent has not had a chance.
+ * - An ad that produced leads earlier still qualifies once it has gone quiet.
+ *
+ * "Since its last lead" is within the date range on screen: a lead from before the
+ * range is not seen, so on a short range the whole range's spend counts.
+ */
+export function needsReplacement(ad, cplTarget) {
+  if (String(ad?.status || '').toUpperCase() !== 'ACTIVE') return false;
+  const spent = ad?.spendSinceLastLead ?? ad?.totalSpend ?? 0;
+  return spent > replacementSpendFloor(cplTarget);
+}
+
+/**
+ * The "Need Replacement" list. Pass the ad's WHOLE history (the last 12 months of ads
+ * and leads), not the date range on screen: whether an ad has gone quiet is a fact
+ * about its life, and a short range would hide the lead it got last week
+ * (Karl, 2026-11-19). Sorted by spend since the last lead, highest first.
+ */
+export function adsNeedingReplacement(ads, leads, cplTarget) {
+  return matchLeadsToAds(ads, leads)
+    .ads.filter((ad) => needsReplacement(ad, cplTarget))
+    .sort((a, b) => b.spendSinceLastLead - a.spendSinceLastLead);
 }

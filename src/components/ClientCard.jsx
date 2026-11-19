@@ -8,7 +8,7 @@ const VERDICT_STATE_LABEL = {
   meta_unavailable: 'Meta unavailable',
 };
 
-export default function ClientCard({ client, summary, ads, pipelineData, days, metaStatus, metaFetchedAt, verdict }) {
+export default function ClientCard({ client, summary, ads, pipelineData, days, metaStatus, metaFetchedAt, verdict, replacementCount = null }) {
   const warningCount = verdict?.state === 'ok' ? verdict.warningCount : 0;
   const needsTargets =
     verdict?.state === 'ok' && verdict.campaigns.some((c) => c.verdict.code === 'set_targets');
@@ -16,7 +16,9 @@ export default function ClientCard({ client, summary, ads, pipelineData, days, m
   const sheetLeads = pipelineData?.leadCount || 0;
   const hasLeads = sheetLeads > 0;
   const leadingAds = ads ? ads.filter((a) => a.totalLeads > 0).length : 0;
-  const zeroLeadAds = ads ? ads.filter((a) => a.totalLeads === 0).length : 0;
+  // Worked out by the overview from each ad's last 12 months (same rule as the client
+  // page). null means not known yet, and the card then says nothing.
+  const zeroLeadAds = replacementCount || 0;
   const meetings = pipelineData?.pipeline?.meetingsBooked || 0;
   const pipelineLeads = sheetLeads;
   const costPerMeeting =

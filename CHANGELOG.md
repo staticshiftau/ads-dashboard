@@ -5,6 +5,20 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-19 - Need Replacement: active ads that have gone quiet, judged on their whole run
+
+**What:**
+- An ad is listed under "Need Replacement" (and counted as "need attention" on the overview cards) only when it is ACTIVE and has spent more than double the cost-per-lead target since its last lead. With no target set, $50 is assumed. Paused ads and ads that have barely spent are left out. An ad with earlier leads is included once it goes quiet.
+- The list reads each ad's last 12 months, not the date picker. It loads on its own after the page, only for clients with an active ad, and says so if the read fails.
+- `matchLeadsToAds` returns `lastLeadDate` and `spendSinceLastLead` per ad. New `needsReplacement`, `replacementSpendFloor` and `adsNeedingReplacement` in `src/lib/adGroups.js`.
+- Meta insights are filtered to the client's campaigns when the client has a campaign filter. A 12-month read of Ange's account used to time out, so "All" on her page failed.
+
+**Why:** Karl, 19 Nov: the list was showing paused ads and ads with a few dollars of spend (9 on Nine, none needing action), and a short date range hid leads an ad had already produced.
+
+**Affected:** client page Overview tab, overview cards, `src/lib/meta.js`. A 12-month read of Ange's account still takes about 25 seconds; it is skipped while she has no active ads.
+
+---
+
 ## 2026-11-19 - Count each lead once, roll ads up by copy and format, ad pictures, two meeting costs
 
 **What:**
