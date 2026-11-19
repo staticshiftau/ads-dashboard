@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { rowsToObjects } from '../src/lib/google.js';
-import { isTicked, parseCreatedDate, parseLead, readLeadRows } from '../src/lib/leads.js';
+import { isPickedUp, isTicked, parseCreatedDate, parseLead, readLeadRows } from '../src/lib/leads.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/leads-rows.json', import.meta.url), 'utf8'));
 const H = fx.header;
@@ -70,11 +70,10 @@ test('parseLead: TRUE pick-up and sales call count; any pick-up text is an SDR s
   assert.equal(l.pickUpStatus, 'TRUE');
 });
 
-test('parseLead: FALSE pick-up keeps the old meaning (handled by the setter); missing cells are false', () => {
-  // What FALSE should mean is an open question for Karl (parity check, 2026-11-16).
-  // Until he decides, it reads exactly as the old reader did: text in pick_up = handled.
+test('parseLead: FALSE pick-up means not picked up yet; missing cells are false', () => {
+  // Karl, 2026-11-19: FALSE meant "not picked up", now written as "No pickup yet".
   const l = lead('isoFalseShort');
-  assert.equal(l.pickedUp, true);
+  assert.equal(l.pickedUp, false);
   assert.equal(l.pickUpStatus, 'FALSE');
   assert.equal(l.strategyCall, false);
   assert.equal(l.closed, false);
@@ -151,4 +150,21 @@ test('toBrowserLead: keeps only the allowlist, never contact or sales fields', (
   assert.equal(out.answer1, '$2M - $15M');
   assert.equal(out.meetingBooked, true);
   assert.equal(JSON.stringify(out).includes('61400000001'), false);
+});
+
+test('isPickedUp: blank, FALSE and "No pickup yet" are not picked up; any other status is', () => {
+  for (const v of [null, undefined, '', '  ', 'FALSE', 'false', 'No pickup yet', ' no pickup yet ', 'NO PICKUP YET']) {
+    assert.equal(isPickedUp(v), false, `expected false for ${JSON.stringify(v)}`);
+  }
+  for (const v of ['TRUE', 'Follow up', 'Unqualified', 'Wrong Number', 'Opted Out', 'Not Interested', 'FAKE']) {
+    assert.equal(isPickedUp(v), true, `expected true for ${JSON.stringify(v)}`);
+  }
+});
+
+test('parseLead: "No pickup yet" keeps its text but is not picked up, and stays qualified', () => {
+  const l = parseLead({ created_time: '2026-11-19T05:03:43+0000', pick_up: 'No pickup yet', discovery: 'Booked' });
+  assert.equal(l.pickUpStatus, 'No pickup yet');
+  assert.equal(l.pickedUp, false);
+  assert.equal(l.qualified, true);
+  assert.equal(l.qualifiedMeeting, true);
 });

@@ -5,6 +5,18 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-19 - pick_up: "No pickup yet" and FALSE mean not picked up
+
+**What:**
+- A lead counts as picked up only when `pick_up` holds a status other than blank, FALSE or "No pickup yet". Before this, any text counted, so FALSE and "No pickup yet" inflated the Picked Up count, the pick-up rate and the Picked Up badge.
+- In the warnings, a booking on a lead the setter never reached is a landing page booking, not an SDR booking.
+
+**Why:** Karl, 2026-11-19: FALSE meant "not picked up", and he renamed it "No pickup yet" on the ExecLenz tab. Settles the open FALSE question from the 16 Nov parity check.
+
+**Affected:** `src/lib/leads.js` (`isPickedUp`), `src/lib/verdict.js` (LP v SDR split), tests. Qualified is unchanged ("No pickup yet" stays qualified).
+
+---
+
 ## 2026-11-19 - Need Replacement: active ads that have gone quiet, judged on their whole run
 
 **What:**

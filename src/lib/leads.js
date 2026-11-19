@@ -21,6 +21,8 @@ export const LEADS_SHEETS = [
 
 // A tab without these headers is the wrong tab or a broken one: refuse it.
 const REQUIRED_HEADERS = ['created_time', 'ad_name', 'campaign_name'];
+// pick_up values that mean the setter has not reached the lead yet (lowercased).
+const NOT_PICKED_UP = ['false', 'no pickup yet'];
 
 /**
  * Is a stage cell ticked? Only TRUE or yes (any case) counts. Everything else is not:
@@ -156,13 +158,16 @@ export async function fetchAllLeadsWithStatus() {
 /**
  * Parse a lead row into a clean object
  */
+export function isPickedUp(status) {
+  const s = String(status ?? '').trim().toLowerCase();
+  return s !== '' && !NOT_PICKED_UP.includes(s);
+}
+
 export function parseLead(raw) {
   const createdTime = raw.created_time || '';
   const createdDate = parseCreatedDate(createdTime);
-  // pick_up keeps its old meaning: any text (including TRUE or FALSE) means the lead
-  // was handled by the setter, so a booking with any pick_up value is an SDR booking.
-  // The old reader passed TRUE/FALSE through as text too (parity check, 2026-11-16).
-  // What FALSE should mean is a decision for Karl, not for this reader.
+  // pick_up: any status means the setter reached the lead, except blank, FALSE and
+  // "No pickup yet" (Karl, 2026-11-19: FALSE meant not picked up, now written in words).
   const pickUpStatus = String(raw['pick_up'] ?? '').trim();
 
   return {
@@ -185,7 +190,7 @@ export function parseLead(raw) {
     answer3: raw.answer_3 || '',
     // Pipeline stages (truthy = completed that stage)
     pickUpStatus,
-    pickedUp: pickUpStatus !== '',
+    pickedUp: isPickedUp(pickUpStatus),
     qualified: !['unqualified', 'fake'].includes(String(raw['pick_up'] || '').trim().toLowerCase()),
     meetingBooked: String(raw['discovery'] || '').toLowerCase() === 'booked',
     qualifiedMeeting: String(raw['discovery'] || '').toLowerCase() === 'booked'

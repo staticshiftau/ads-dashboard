@@ -234,6 +234,16 @@ test('landing page v SDR split follows the pick_up rule', () => {
   assert.equal(r.campaigns[0].sdrBookings, 1);
 });
 
+test('a booking the setter never reached ("No pickup yet" or FALSE) is a landing page booking', () => {
+  const r = buildCampaignReports({ rows, ads: adList, leads: [
+    lead({ meetingBooked: true, pickUpStatus: 'No pickup yet' }),
+    lead({ meetingBooked: true, pickUpStatus: 'FALSE' }),
+    lead({ meetingBooked: true, pickUpStatus: 'Follow up' }),
+  ], campaignsMeta: meta, targets: T, rangeDays: 30, today, statusOk: true, accountId: 'act_123' });
+  assert.equal(r.campaigns[0].lpBookings, 2);
+  assert.equal(r.campaigns[0].sdrBookings, 1);
+});
+
 test('warning count adds ad warnings and stop warnings', () => {
   const r = buildCampaignReports({ rows, ads: adList, leads: [], campaignsMeta: meta, targets: T, rangeDays: 30, today, statusOk: true, accountId: 'act_123' });
   assert.equal(r.warningCount, 2); // every active ad past target (one note) + stop

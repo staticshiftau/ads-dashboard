@@ -10,6 +10,11 @@
  */
 
 export const MIN_DAYS = 5;
+
+// Same rule as isPickedUp in leads.js (kept here because this file has no imports):
+// blank, FALSE and "No pickup yet" mean the setter never reached the lead.
+const NOT_REACHED = ['', 'false', 'no pickup yet'];
+const setterReached = (l) => !NOT_REACHED.includes(String(l.pickUpStatus ?? '').trim().toLowerCase());
 export const STOP_MULTIPLE = 2;
 export const PAUSED_STATUSES = new Set(['PAUSED', 'ARCHIVED', 'DELETED']);
 
@@ -265,8 +270,8 @@ export function buildCampaignReports({
       qualifiedLeads: c.leadRows.filter((l) => l.qualified).length,
       meetings: booked.length,
       qualifiedMeetings: c.leadRows.filter((l) => l.qualifiedMeeting).length,
-      lpBookings: booked.filter((l) => !String(l.pickUpStatus || '').trim()).length,
-      sdrBookings: booked.filter((l) => String(l.pickUpStatus || '').trim()).length,
+      lpBookings: booked.filter((l) => !setterReached(l)).length,
+      sdrBookings: booked.filter(setterReached).length,
       daysSinceStart: meta.startTime ? daysBetween(meta.startTime, today) : null,
       rangeDays,
     };

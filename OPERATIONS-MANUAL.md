@@ -175,7 +175,7 @@ The dashboard tracks leads through these stages (in order). Each stage correspon
 | Stage | Sheet Column | What It Means |
 |-------|-------------|---------------|
 | Lead | (auto) | Someone submitted a form through a Facebook ad |
-| Picked Up | `pick_up` | Someone contacted/responded to the lead |
+| Picked Up | `pick_up` | Any status except blank, FALSE or "No pickup yet" (the setter reached the lead) |
 | Meeting Booked | `discovery` | Value is "Booked" — a meeting was scheduled |
 | Strategy Call | `sales_call` | A strategy/sales call happened |
 | Closed | `close` | The deal was closed |
