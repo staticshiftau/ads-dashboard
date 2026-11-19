@@ -88,6 +88,27 @@ async function fetchAllPages(url) {
   return results;
 }
 
+// A 4:5 still big enough to open large. Image ads also return the full-size image.
+const CREATIVE_FIELDS =
+  'creative.thumbnail_width(540).thumbnail_height(675){thumbnail_url,image_url,video_id,object_type,asset_feed_spec{videos}}';
+
+/**
+ * Picture of an ad from its Meta creative. A video ad has a still frame only.
+ * The links expire after a few days, so they are for showing now, never for storing.
+ */
+export function pictureFields(creative) {
+  return {
+    thumbnailUrl: creative?.thumbnail_url || null,
+    imageUrl: creative?.image_url || null,
+    // A video can sit in three places: the creative itself, its type, or (when the ad has
+    // a different video per placement) the asset feed.
+    isVideo:
+      !!creative?.video_id ||
+      creative?.object_type === 'VIDEO' ||
+      (creative?.asset_feed_spec?.videos?.length || 0) > 0,
+  };
+}
+
 /**
  * Fetch ad statuses for a given Meta ad account.
  * Returns a Map of ad_id -> { name, effectiveStatus, campaignName }.
@@ -104,8 +125,19 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
     return cached.data;
   }
 
-  const url = `${META_BASE_URL}/${adAccountId}/ads?fields=id,name,effective_status,campaign{id,name}&limit=500&access_token=${token}`;
-  const ads = await fetchAllPages(url);
+  // Ask Meta for the client's campaigns only. Ange's account holds over 6,500 ads: unfiltered,
+  // this call took 16 seconds, and 88 with pictures (measured 19 Nov 2026). Meta's CONTAIN
+  // may be looser than ours, so the exact filter below still runs.
+  const filtering = campaignFilter
+    ? `&filtering=${encodeURIComponent(
+        JSON.stringify([{ field: 'campaign.name', operator: 'CONTAIN', value: campaignFilter }])
+      )}`
+    : '';
+  const base = `${META_BASE_URL}/${adAccountId}/ads?limit=500&access_token=${token}${filtering}&fields=id,name,effective_status,campaign{id,name}`;
+  // The ad picture rides on this call (no extra request). If Meta refuses the creative
+  // fields, ask again without them: statuses must never depend on pictures.
+  let ads = await fetchAllPages(`${base},${CREATIVE_FIELDS}`);
+  if (!ads) ads = await fetchAllPages(base);
   if (!ads) return null;
 
   const statusMap = new Map();
@@ -117,6 +149,7 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
       effectiveStatus: ad.effective_status,
       campaignName,
       campaignId: ad.campaign?.id || null,
+      ...pictureFields(ad.creative),
     });
   }
 
@@ -278,6 +311,9 @@ export function applyMetaStatuses(ads, statusMap) {
         return {
           ...ad,
           status: mapMetaStatus(info.effectiveStatus),
+          thumbnailUrl: info.thumbnailUrl || null,
+          imageUrl: info.imageUrl || null,
+          isVideo: !!info.isVideo,
         };
       }
     }
@@ -317,6 +353,9 @@ export function getNewAdsFromMeta(statusMap, existingAdIds) {
       adId: adId,
       campaignName: info.campaignName || '',
       adSetName: '',
+      thumbnailUrl: info.thumbnailUrl || null,
+      imageUrl: info.imageUrl || null,
+      isVideo: !!info.isVideo,
       status: mapped,
       totalSpend: 0,
       totalLeads: 0,

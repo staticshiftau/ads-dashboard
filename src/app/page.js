@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/apiFetch';
 import { clients } from '@/lib/clients';
 import ClientCard from '@/components/ClientCard';
 import AdTable from '@/components/AdTable';
+import { matchLeadsToAds } from '@/lib/adGroups';
 import CampaignTable from '@/components/CampaignTable';
 import PipelineFunnel from '@/components/PipelineFunnel';
 import LeadsTable from '@/components/LeadsTable';
@@ -76,42 +77,34 @@ export default function Home() {
     }
   }
 
-  // Per-ad pipeline stats from leads data
-  const adPipelineStats = leadsData?.adPipelineStats || {};
-
-  // Combine all ads across clients, enriched with sheet pipeline data
-  // Ad name is the join key between Meta (spend) and sheet (leads)
-  const allAds =
-    data?.flatMap(
-      (d) =>
-        d.ads?.map((ad) => {
-          const stats = adPipelineStats[ad.adName] || {};
-          const sheetLeads = stats.leads || 0;
-          return {
-            ...ad,
-            clientName: d.client.name,
-            clientSlug: d.client.slug,
-            // Sheet overrides campaign/adset grouping and lead counts
-            campaignName: stats.campaignName || ad.campaignName,
-            adSetName: stats.adSetName || ad.adSetName,
-            totalLeads: sheetLeads,
-            cpl: sheetLeads > 0 ? ad.totalSpend / sheetLeads : 0,
-            meetings: stats.meetingsBooked || 0,
-            qualifiedLeads: stats.qualifiedLeads || 0,
-            qualifiedMeetings: stats.qualifiedMeetings || 0,
-            strategyCalls: stats.strategyCalls || 0,
-            closed: stats.closed || 0,
-            costPerMeeting:
-              stats.qualifiedMeetings > 0 ? ad.totalSpend / stats.qualifiedMeetings : 0,
-          };
-        }) || []
-    ) || [];
+  // Leads are matched to ads one client at a time, so two clients that share a campaign
+  // or ad name never share leads. Each lead goes to one ad or to that client's
+  // "no matching ad" row. The rules are in src/lib/adGroups.js.
+  const matchedByClient = (data || []).map((d) => {
+    const clientLeads = (leadsData?.leads || []).filter((l) => l.clientSlug === d.client.slug);
+    const clientAds = (d.ads || []).map((ad) => ({
+      ...ad,
+      clientName: d.client.name,
+      clientSlug: d.client.slug,
+    }));
+    const { ads, unmatched } = matchLeadsToAds(clientAds, clientLeads);
+    return {
+      ads,
+      unmatched: { ...unmatched, clientName: d.client.name, clientSlug: d.client.slug },
+    };
+  });
+  const allAds = matchedByClient.flatMap((m) => m.ads);
+  const allUnmatched = matchedByClient.map((m) => m.unmatched);
 
   // Filter ads by selected client
   const filteredAds =
     filterClient === 'all'
       ? allAds
       : allAds.filter((ad) => ad.clientSlug === filterClient);
+  const filteredUnmatched =
+    filterClient === 'all'
+      ? allUnmatched
+      : allUnmatched.filter((u) => u.clientSlug === filterClient);
 
   // Summary totals across all clients
   const totals = data
@@ -595,7 +588,7 @@ export default function Home() {
                 </div>
                 <ClientFilter />
               </div>
-              <AdTable ads={filteredAds} showClient={filterClient === 'all'} />
+              <AdTable ads={filteredAds} unmatched={filteredUnmatched} showClient={filterClient === 'all'} />
             </div>
           )}
         </>

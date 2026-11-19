@@ -5,6 +5,22 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-19 - Count each lead once, roll ads up by copy and format, ad pictures, two meeting costs
+
+**What:**
+- Leads are matched to Meta ads by campaign, ad set and ad name, then campaign and ad name, then ad name alone only when the campaign was renamed in Meta (`src/lib/adGroups.js`). A lead goes to one ad or to a visible "Leads with no matching ad" row, never to two. An ad keeps its own campaign and ad set.
+- The per-ad table on a client page has a switch: Individual ads, By copy + format, By copy. Copy and format are read from the ad name (`date - hook | format`). Grouped rows add up across campaigns and open to show what is inside.
+- Each ad shows a small picture that opens large. It rides on the existing Meta ads call, with a retry without pictures so statuses never depend on them.
+- Both tables show Meetings, Qual. Mtgs, Cost/Mtg (per booked meeting) and Cost/Qual Mtg. **Cost/Mtg used to mean per qualified meeting.**
+- The Meta ads call is filtered to the client's campaigns when the client has a campaign filter. Ange's account holds 6,506 ads and the call took 16 seconds unfiltered.
+- `adPipelineStats` removed from `/api/leads` (nothing reads it).
+
+**Why:** a copy of an ad in another campaign was being handed the original's leads and relabelled as its campaign. Over 90 days Nine's ad table showed 93 leads against 82 in the tracker, ExecLenz 32 against 26. Karl also wanted totals per copy and per format across campaigns.
+
+**Affected:** per-ad lead and meeting counts fall to the true figures. Campaign spend moves where copies had been filed under the wrong campaign (ExecLenz direct campaign $3,063 to $2,919 over 90 days). 37 new tests (118 in total).
+
+---
+
 ## 2026-11-19 - Health check token for n8n
 
 **What:** `/api/health` also accepts `Authorization: Bearer {HEALTH_CHECK_TOKEN}` (`src/proxy.js`, `checkServiceToken` in `src/lib/auth.js`). The token opens that one route only, must be 32 characters or more, and fails closed if the env var is missing.

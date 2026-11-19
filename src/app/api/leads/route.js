@@ -59,32 +59,8 @@ export async function GET(request) {
       };
     });
 
-    // 8. Per-ad pipeline breakdown (keyed by ad name — sheet is source of truth)
-    const adPipelineStats = {};
-    leads.forEach((lead) => {
-      const adName = lead.adName || 'Unknown';
-      if (!adPipelineStats[adName]) {
-        adPipelineStats[adName] = {
-          adName,
-          campaignName: lead.campaignName || '',
-          adSetName: lead.adSetName || '',
-          leads: 0,
-          qualifiedLeads: 0,
-          pickedUp: 0,
-          meetingsBooked: 0,
-          qualifiedMeetings: 0,
-          strategyCalls: 0,
-          closed: 0,
-        };
-      }
-      adPipelineStats[adName].leads++;
-      if (lead.qualified) adPipelineStats[adName].qualifiedLeads++;
-      if (lead.pickedUp) adPipelineStats[adName].pickedUp++;
-      if (lead.meetingBooked) adPipelineStats[adName].meetingsBooked++;
-      if (lead.qualifiedMeeting) adPipelineStats[adName].qualifiedMeetings++;
-      if (lead.strategyCall) adPipelineStats[adName].strategyCalls++;
-      if (lead.closed) adPipelineStats[adName].closed++;
-    });
+    // 8. Leads are matched to ads in the browser (src/lib/adGroups.js), one lead to one ad.
+    //    The old per-ad-name totals were removed: they gave one ad's leads to its copies.
 
     // 9. Per-campaign pipeline breakdown (directly from leads, no ad-name matching needed)
     const campaignPipelineStats = {};
@@ -116,7 +92,6 @@ export async function GET(request) {
       leads: leads.map(toBrowserLead),
       pipeline,
       clientPipelines,
-      adPipelineStats,
       campaignPipelineStats,
       totalLeads: leads.length,
       tabStatus,

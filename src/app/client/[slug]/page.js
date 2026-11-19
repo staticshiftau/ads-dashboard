@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { getClient } from '@/lib/clients';
 import MetricCard from '@/components/MetricCard';
 import AdTable from '@/components/AdTable';
+import { matchLeadsToAds } from '@/lib/adGroups';
 import CampaignTable from '@/components/CampaignTable';
 import SpendLeadsChart from '@/components/SpendLeadsChart';
 import PipelineFunnel from '@/components/PipelineFunnel';
@@ -30,6 +31,8 @@ export default function ClientPage({ params }) {
   const [view, setView] = useState('overview'); // 'overview' | 'campaigns' | 'pipeline' | 'ads'
   const [qualFilter, setQualFilter] = useState('all'); // 'all' | 'qualified' | 'non-qualified'
   const [showZeroLeadAds, setShowZeroLeadAds] = useState(false);
+  // Held here, not in the table, so it survives a change of date range or tab.
+  const [adLevel, setAdLevel] = useState('ads'); // 'ads' | 'copyFormat' | 'copy'
   const [lastUpdated, setLastUpdated] = useState(null);
 
   // Custom date range
@@ -102,46 +105,13 @@ export default function ClientPage({ params }) {
   const rawRows = data?.rawRows || [];
   const pipeline = leadsData?.pipeline;
   const leads = leadsData?.leads || [];
-  const adPipelineStats = leadsData?.adPipelineStats || {};
 
-  // --- Sheet = source of truth for leads, campaign/adset/ad attribution ---
-  // --- Meta API = source of truth for spend, impressions, clicks, statuses ---
+  // --- Sheet = source of truth for leads ---
+  // --- Meta API = source of truth for spend, impressions, clicks, statuses, campaign and ad set ---
 
-  // Per-ad stats from sheet, keyed by campaign|||adName (handles same ad in multiple campaigns)
-  const localAdStats = {};
-  leads.forEach((lead) => {
-    const adName = lead.adName || 'Unknown';
-    const campaignName = lead.campaignName || 'Unknown';
-    const key = `${campaignName}|||${adName}`;
-    if (!localAdStats[key]) {
-      localAdStats[key] = {
-        adName,
-        campaignName,
-        adSetName: lead.adSetName || '',
-        leads: 0,
-        qualifiedLeads: 0,
-        pickedUp: 0,
-        meetingsBooked: 0,
-        qualifiedMeetings: 0,
-        strategyCalls: 0,
-        closed: 0,
-      };
-    }
-    localAdStats[key].leads++;
-    if (lead.qualified) localAdStats[key].qualifiedLeads++;
-    if (lead.pickedUp) localAdStats[key].pickedUp++;
-    if (lead.meetingBooked) localAdStats[key].meetingsBooked++;
-    if (lead.qualifiedMeeting) localAdStats[key].qualifiedMeetings++;
-    if (lead.strategyCall) localAdStats[key].strategyCalls++;
-    if (lead.closed) localAdStats[key].closed++;
-  });
-
-  // Index by ad name for lookup (handles both unique and multi-campaign ads)
-  const adNameIndex = {};
-  Object.values(localAdStats).forEach((stats) => {
-    if (!adNameIndex[stats.adName]) adNameIndex[stats.adName] = [];
-    adNameIndex[stats.adName].push(stats);
-  });
+  // Each tracker lead goes to one Meta ad, or to `unmatchedLeads`. Never to two.
+  // The rules and the reasons are in src/lib/adGroups.js.
+  const { ads, unmatched: unmatchedLeads } = matchLeadsToAds(rawAds, leads);
 
   // Campaign pipeline stats from sheet (grouped by sheet's campaign_name)
   const campaignPipelineStats = {};
@@ -166,41 +136,6 @@ export default function ClientPage({ params }) {
     if (lead.qualifiedMeeting) campaignPipelineStats[campaignName].qualifiedMeetings++;
     if (lead.strategyCall) campaignPipelineStats[campaignName].strategyCalls++;
     if (lead.closed) campaignPipelineStats[campaignName].closed++;
-  });
-
-  // Merge: Meta ads get sheet lead/pipeline data
-  const ads = rawAds.map((ad) => {
-    const entries = adNameIndex[ad.adName] || [];
-    let stats = {};
-    let overrideCampaign = null;
-    let overrideAdSet = null;
-
-    if (entries.length === 1) {
-      // Ad name unique to one campaign — safe to override campaign from sheet
-      stats = entries[0];
-      overrideCampaign = stats.campaignName;
-      overrideAdSet = stats.adSetName;
-    } else if (entries.length > 1) {
-      // Same ad in multiple campaigns — match by campaign name, DON'T override
-      // (overriding would merge all copies under one campaign)
-      stats = entries.find((e) => e.campaignName === ad.campaignName) || {};
-    }
-
-    const sheetLeads = stats.leads || 0;
-    return {
-      ...ad,
-      campaignName: overrideCampaign || ad.campaignName,
-      adSetName: overrideAdSet || ad.adSetName,
-      totalLeads: sheetLeads,
-      cpl: sheetLeads > 0 ? ad.totalSpend / sheetLeads : 0,
-      meetings: stats.meetingsBooked || 0,
-      qualifiedMeetings: stats.qualifiedMeetings || 0,
-      qualifiedLeads: stats.qualifiedLeads || 0,
-      strategyCalls: stats.strategyCalls || 0,
-      closed: stats.closed || 0,
-      costPerMeeting:
-        stats.qualifiedMeetings > 0 ? ad.totalSpend / stats.qualifiedMeetings : 0,
-    };
   });
 
   // Split ads into performing vs not
@@ -577,7 +512,7 @@ export default function ClientPage({ params }) {
                               </span>
                               {ad.costPerMeeting > 0 && (
                                 <span style={{ color: 'var(--color-text-muted)' }}>
-                                  ${ad.costPerMeeting.toFixed(0)}/mtg
+                                  ${ad.costPerMeeting.toFixed(0)}/qual mtg
                                 </span>
                               )}
                             </div>
@@ -755,7 +690,7 @@ export default function ClientPage({ params }) {
                   {ads.length} ads total | Click headers to sort
                 </span>
               </div>
-              <AdTable ads={ads} />
+              <AdTable ads={ads} unmatched={unmatchedLeads} level={adLevel} onLevelChange={setAdLevel} />
             </div>
           )}
         </>

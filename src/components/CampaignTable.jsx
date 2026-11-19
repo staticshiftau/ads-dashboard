@@ -53,6 +53,8 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
       closed: pipelineStats?.closed || 0,
       cpl: qualifiedLeads > 0 ? c.totalSpend / qualifiedLeads : 0,
       costPerMeeting: qualifiedMeetings > 0 ? c.totalSpend / qualifiedMeetings : 0,
+      costPerBookedMeeting: meetings > 0 ? c.totalSpend / meetings : 0,
+      costPerQualifiedMeeting: qualifiedMeetings > 0 ? c.totalSpend / qualifiedMeetings : 0,
       adCount: c.ads.length,
     };
   });
@@ -76,6 +78,8 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
         closed: stats.closed,
         cpl: 0,
         costPerMeeting: 0,
+        costPerBookedMeeting: 0,
+        costPerQualifiedMeeting: 0,
         adCount: 0,
       });
     }
@@ -133,6 +137,12 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
             </th>
             <th
               className="cursor-pointer hover:text-white"
+              onClick={() => handleSort('qualifiedMeetings')}
+            >
+              Qual. Mtgs <SortIcon field="qualifiedMeetings" />
+            </th>
+            <th
+              className="cursor-pointer hover:text-white"
               onClick={() => handleSort('totalSpend')}
             >
               Spend <SortIcon field="totalSpend" />
@@ -145,9 +155,15 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
             </th>
             <th
               className="cursor-pointer hover:text-white"
-              onClick={() => handleSort('costPerMeeting')}
+              onClick={() => handleSort('costPerBookedMeeting')}
             >
-              Cost/Mtg <SortIcon field="costPerMeeting" />
+              Cost/Mtg <SortIcon field="costPerBookedMeeting" />
+            </th>
+            <th
+              className="cursor-pointer hover:text-white"
+              onClick={() => handleSort('costPerQualifiedMeeting')}
+            >
+              Cost/Qual Mtg <SortIcon field="costPerQualifiedMeeting" />
             </th>
             <th
               className="cursor-pointer hover:text-white"
@@ -179,7 +195,7 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
           {sorted.length === 0 && (
             <tr>
               <td
-                colSpan={showClient ? 11 : 10}
+                colSpan={showClient ? 13 : 12}
                 className="text-center py-8"
                 style={{ color: 'var(--color-text-muted)' }}
               >
@@ -236,19 +252,17 @@ function CampaignRow({ campaign, showClient, isExpanded, onToggle }) {
           </div>
         </td>
         <td>
-          <div className="flex items-center gap-1">
-            <span
-              className="font-bold"
-              style={{ color: campaign.qualifiedMeetings > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}
-            >
-              {campaign.qualifiedMeetings}
-            </span>
-            {campaign.meetings !== campaign.qualifiedMeetings && (
-              <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
-                / {campaign.meetings}
-              </span>
-            )}
-          </div>
+          <span
+            className="font-bold"
+            style={{ color: campaign.meetings > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}
+          >
+            {campaign.meetings || 0}
+          </span>
+        </td>
+        <td>
+          <span style={{ color: campaign.qualifiedMeetings > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}>
+            {campaign.qualifiedMeetings || 0}
+          </span>
         </td>
         <td>${campaign.totalSpend.toFixed(2)}</td>
         <td>
@@ -257,8 +271,13 @@ function CampaignRow({ campaign, showClient, isExpanded, onToggle }) {
           </span>
         </td>
         <td>
-          <span style={{ color: campaign.costPerMeeting > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}>
-            {campaign.costPerMeeting > 0 ? `$${campaign.costPerMeeting.toFixed(2)}` : '-'}
+          <span style={{ color: campaign.costPerBookedMeeting > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}>
+            {campaign.costPerBookedMeeting > 0 ? `$${campaign.costPerBookedMeeting.toFixed(2)}` : '-'}
+          </span>
+        </td>
+        <td>
+          <span style={{ color: campaign.costPerQualifiedMeeting > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}>
+            {campaign.costPerQualifiedMeeting > 0 ? `$${campaign.costPerQualifiedMeeting.toFixed(2)}` : '-'}
           </span>
         </td>
         <td>{campaign.totalLinkClicks}</td>
@@ -310,27 +329,27 @@ function CampaignRow({ campaign, showClient, isExpanded, onToggle }) {
                 )}
               </div>
             </td>
-            <td>
-              <div className="flex items-center gap-1">
-                <span
-                  className="text-[12px]"
-                  style={{ color: (ad.qualifiedMeetings || 0) > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}
-                >
-                  {ad.qualifiedMeetings || 0}
-                </span>
-                {(ad.meetings || 0) !== (ad.qualifiedMeetings || 0) && (
-                  <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
-                    / {ad.meetings || 0}
-                  </span>
-                )}
-              </div>
+            <td
+              className="text-[12px]"
+              style={{ color: (ad.meetings || 0) > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}
+            >
+              {ad.meetings || 0}
+            </td>
+            <td
+              className="text-[12px]"
+              style={{ color: (ad.qualifiedMeetings || 0) > 0 ? 'var(--color-orange)' : 'var(--color-text-muted)' }}
+            >
+              {ad.qualifiedMeetings || 0}
             </td>
             <td className="text-[12px]">${ad.totalSpend.toFixed(2)}</td>
             <td className="text-[12px]">
               {ad.cpl > 0 ? `$${ad.cpl.toFixed(2)}` : '-'}
             </td>
             <td className="text-[12px]">
-              {ad.costPerMeeting > 0 ? `$${ad.costPerMeeting.toFixed(2)}` : '-'}
+              {ad.costPerBookedMeeting > 0 ? `$${ad.costPerBookedMeeting.toFixed(2)}` : '-'}
+            </td>
+            <td className="text-[12px]">
+              {ad.costPerQualifiedMeeting > 0 ? `$${ad.costPerQualifiedMeeting.toFixed(2)}` : '-'}
             </td>
             <td className="text-[12px]">{ad.totalLinkClicks}</td>
             <td className="text-[12px]">{ad.totalImpressions.toLocaleString()}</td>
