@@ -9,6 +9,14 @@
  */
 
 import { LEADS_TRACKER_ID, batchReadTabs, readTab, rowsToObjects } from './google.js';
+import {
+  bookedDaysAhead,
+  isBooking,
+  isUnqualifiedPickUp,
+  lostKind,
+  meetingOutcome,
+  summarisePipeline,
+} from './pipeline.js';
 
 // Leads tracker tabs, one per client, all in the same spreadsheet.
 // sheetTab must match the tab title exactly (the ExecLenz tab is titled "Execlenz").
@@ -169,6 +177,13 @@ export function parseLead(raw) {
   // pick_up: any status means the setter reached the lead, except blank, FALSE and
   // "No pickup yet" (Karl, 2026-11-19: FALSE meant not picked up, now written in words).
   const pickUpStatus = String(raw['pick_up'] ?? '').trim();
+  // The discovery cell is read here and nowhere else. What it means, and which lost
+  // calls are left out of the count, is decided in pipeline.js.
+  const discovery = raw['discovery'];
+  const daysAhead = bookedDaysAhead(raw.call_booked_date, raw.call_scheduled_for);
+  const outcome = meetingOutcome(discovery, pickUpStatus, daysAhead);
+  const qualified = !isUnqualifiedPickUp(pickUpStatus);
+  const meetingBooked = isBooking(outcome);
 
   return {
     createdTime,
@@ -191,10 +206,15 @@ export function parseLead(raw) {
     // Pipeline stages (truthy = completed that stage)
     pickUpStatus,
     pickedUp: isPickedUp(pickUpStatus),
-    qualified: !['unqualified', 'fake'].includes(String(raw['pick_up'] || '').trim().toLowerCase()),
-    meetingBooked: String(raw['discovery'] || '').toLowerCase() === 'booked',
-    qualifiedMeeting: String(raw['discovery'] || '').toLowerCase() === 'booked'
-      && !['unqualified', 'fake'].includes(String(raw['pick_up'] || '').trim().toLowerCase()),
+    qualified,
+    // Booked, plus a no-show or cancellation that still counts for the ad.
+    meetingBooked,
+    qualifiedMeeting: meetingBooked && qualified,
+    meetingOutcome: outcome,
+    meetingNotLost: outcome === 'booked',
+    // 'no_show' or 'cancelled' for any lost call, counted or not, so the leads table can say which.
+    meetingLostKind: lostKind(discovery),
+    bookedDaysAhead: daysAhead,
     followUp: false,
     strategyCall: isTicked(raw['sales_call']),
     closed: isTicked(raw['close']),
@@ -283,37 +303,7 @@ export function processLeads(rawLeads) {
  * Get pipeline summary stats from a list of processed leads
  */
 export function getPipelineSummary(leads) {
-  const total = leads.length;
-  const qualifiedLeads = leads.filter((l) => l.qualified).length;
-  const pickedUp = leads.filter((l) => l.pickedUp).length;
-  const meetingsBooked = leads.filter((l) => l.meetingBooked).length;
-  const qualifiedMeetings = leads.filter((l) => l.qualifiedMeeting).length;
-  const unqualifiedMeetings = leads.filter((l) => l.meetingBooked && !l.qualifiedMeeting).length;
-  const followUps = leads.filter((l) => l.followUp).length;
-  const strategyCalls = leads.filter((l) => l.strategyCall).length;
-  const closed = leads.filter((l) => l.closed).length;
-
-  // Conversion rates
-  const pickUpRate = total > 0 ? pickedUp / total : 0;
-  const meetingRate = total > 0 ? meetingsBooked / total : 0;
-  const scRate = total > 0 ? strategyCalls / total : 0;
-  const closeRate = total > 0 ? closed / total : 0;
-
-  return {
-    total,
-    qualifiedLeads,
-    pickedUp,
-    meetingsBooked,
-    qualifiedMeetings,
-    unqualifiedMeetings,
-    followUps,
-    strategyCalls,
-    closed,
-    pickUpRate,
-    meetingRate,
-    scRate,
-    closeRate,
-  };
+  return summarisePipeline(leads);
 }
 
 /**
@@ -362,6 +352,10 @@ export const BROWSER_LEAD_FIELDS = Object.freeze([
   'qualified',
   'meetingBooked',
   'qualifiedMeeting',
+  'meetingOutcome',
+  'meetingNotLost',
+  'meetingLostKind',
+  'bookedDaysAhead',
   'strategyCall',
   'closed',
   'clientSlug',

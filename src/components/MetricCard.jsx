@@ -1,6 +1,9 @@
 'use client';
 
-export default function MetricCard({ label, value, subtext, color }) {
+import InfoTip from './InfoTip';
+
+/** info: true shows the "i" that explains how meetings are counted. */
+export default function MetricCard({ label, value, subtext, color, info }) {
   return (
     <div className="glass-card p-4">
       <div
@@ -8,6 +11,7 @@ export default function MetricCard({ label, value, subtext, color }) {
         style={{ color: 'var(--color-text-muted)' }}
       >
         {label}
+        {info && <InfoTip />}
       </div>
       <div
         className="text-2xl font-bold tracking-tight"

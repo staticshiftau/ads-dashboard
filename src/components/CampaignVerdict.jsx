@@ -1,5 +1,7 @@
 'use client';
 
+import { QUICK_BOOKING_DAYS } from '@/lib/pipeline';
+
 const TONE = {
   good: 'var(--color-green)',
   hold: 'var(--color-text-muted)',
@@ -247,8 +249,11 @@ export default function CampaignVerdict({ report, loading }) {
           <p className="text-[11px] mt-3" style={{ color: 'var(--color-text-muted)' }}>
             Meetings are counted by the date the lead came in, so recent leads may still book
             and these figures differ from the weekly sheet, which counts by booking date.
-            Cancelled and no-show meetings still count as booked. An edit to a campaign does
-            not restart the 5-day clock. Bookings that never reached the Leads Tracker are
+            A booked call still counts if the prospect later cancelled or did not show, unless
+            it was marked unqualified or fake, or was booked {QUICK_BOOKING_DAYS} days or less
+            ahead. For a lost call, the landing page and SDR split may be wrong, because the
+            pick-up cell is often changed afterwards. An edit to a campaign does not restart
+            the 5-day clock. Bookings that never reached the Leads Tracker are
             not seen here.
           </p>
         </>

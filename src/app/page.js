@@ -6,6 +6,7 @@ import { clients } from '@/lib/clients';
 import ClientCard from '@/components/ClientCard';
 import AdTable from '@/components/AdTable';
 import { matchLeadsToAds, adsNeedingReplacement } from '@/lib/adGroups';
+import { summarisePipeline } from '@/lib/pipeline';
 import CampaignTable from '@/components/CampaignTable';
 import PipelineFunnel from '@/components/PipelineFunnel';
 import LeadsTable from '@/components/LeadsTable';
@@ -180,20 +181,11 @@ export default function Home() {
     return true;
   });
 
-  // Recalculate pipeline for filtered leads
+  // Pipeline for the filtered leads, from the same summariser the server uses.
   const filteredPipeline =
     filterClient === 'all' && qualFilter === 'all'
       ? pipeline
-      : filteredLeads.length > 0
-        ? {
-            total: filteredLeads.length,
-            pickedUp: filteredLeads.filter((l) => l.pickedUp).length,
-            meetingsBooked: filteredLeads.filter((l) => l.meetingBooked).length,
-            strategyCalls: filteredLeads.filter((l) => l.strategyCall).length,
-            followUps: filteredLeads.filter((l) => l.followUp).length,
-            closed: filteredLeads.filter((l) => l.closed).length,
-          }
-        : { total: 0, pickedUp: 0, meetingsBooked: 0, strategyCalls: 0, followUps: 0, closed: 0 };
+      : summarisePipeline(filteredLeads);
 
   // Date display
   const dateRangeLabel = (() => {

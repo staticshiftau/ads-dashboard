@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { parseAdName, rollUpAds } from '@/lib/adGroups';
+import InfoTip from './InfoTip';
 
 const LEVELS = [
   { value: 'ads', label: 'Individual ads' },
@@ -116,8 +117,8 @@ export default function AdTable({ ads, showClient = false, unmatched = null, lev
               <th>{grouped ? (activeLevel === 'copy' ? 'Copy' : 'Copy + format') : 'Ad Name'}</th>
               <th>Status</th>
               <SortHead sort={sort} field="totalLeads">Leads</SortHead>
-              <SortHead sort={sort} field="meetings">Meetings</SortHead>
-              <SortHead sort={sort} field="qualifiedMeetings">Qual. Mtgs</SortHead>
+              <SortHead sort={sort} field="meetings" info>Meetings</SortHead>
+              <SortHead sort={sort} field="qualifiedMeetings" info>Qual. Mtgs</SortHead>
               <SortHead sort={sort} field="totalSpend">Spend</SortHead>
               <SortHead sort={sort} field="cpl">CPL</SortHead>
               <SortHead sort={sort} field="costPerBookedMeeting">Cost/Mtg</SortHead>
@@ -294,10 +295,11 @@ export default function AdTable({ ads, showClient = false, unmatched = null, lev
   );
 }
 
-function SortHead({ sort, field, children }) {
+function SortHead({ sort, field, children, info }) {
   return (
     <th className="cursor-pointer hover:text-white" onClick={() => sort.onSort(field)}>
       {children}
+      {info && <InfoTip />}
       {sort.by === field && <span className="ml-1">{sort.dir === 'desc' ? '↓' : '↑'}</span>}
     </th>
   );

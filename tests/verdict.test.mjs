@@ -461,3 +461,74 @@ test('leads: one batch read when every tab is fine, with unreadable rows counted
     setSheetsClientForTests(null);
   }
 });
+
+// --- Meeting outcomes AC7: verdicts read the wider booking count through the same flags ---
+test('a no-show booked a week ahead counts for the campaign; an unqualified no-show and a quick cancellation do not', async () => {
+  const { parseLead } = await import('../src/lib/leads.js');
+  const tracker = (o) => parseLead({ created_time: '2026-11-01T00:00:00+0000', campaign_name: 'Camp One', ad_name: 'C', ...o });
+  const r = buildCampaignReports({
+    rows,
+    ads: adList,
+    leads: [
+      tracker({ discovery: 'No Show', pick_up: 'TRUE', call_booked_date: '01/11/2026', call_scheduled_for: '08/11/2026' }),
+      tracker({ discovery: 'No Show', pick_up: 'Unqualified', call_booked_date: '01/11/2026', call_scheduled_for: '08/11/2026' }),
+      tracker({ discovery: 'Cancelled', pick_up: 'TRUE', call_booked_date: '01/11/2026', call_scheduled_for: '03/11/2026' }),
+    ],
+    campaignsMeta: meta, targets: T, rangeDays: 30, today, statusOk: true, accountId: 'act_123',
+  });
+  assert.equal(r.campaigns[0].leads, 3);
+  assert.equal(r.campaigns[0].meetings, 1);
+  assert.equal(r.campaigns[0].qualifiedMeetings, 1);
+});
+
+// --- Two ads in one campaign sharing a name (Karl, 2026-11-20) ---
+const twinRows = [
+  { 'Campaign ID': 'c1', 'Campaign Name': 'Camp One', 'Ad ID': '1', 'Ad Name': 'A', 'Ad Set Name': 'Set one', Spend: 600 },
+  { 'Campaign ID': 'c1', 'Campaign Name': 'Camp One', 'Ad ID': '2', 'Ad Name': 'A', 'Ad Set Name': 'Set two', Spend: 300 },
+  { 'Campaign ID': 'c1', 'Campaign Name': 'Camp One', 'Ad ID': '3', 'Ad Name': 'C', 'Ad Set Name': 'Set one', Spend: 700 },
+];
+const twinAds = [
+  { adId: '1', adName: 'A', campaignId: 'c1', status: 'ACTIVE', statusKnown: true },
+  { adId: '2', adName: 'A', campaignId: 'c1', status: 'ACTIVE', statusKnown: true },
+  { adId: '3', adName: 'C', campaignId: 'c1', status: 'ACTIVE', statusKnown: true },
+];
+const twinReport = (leads) => buildCampaignReports({ rows: twinRows, ads: twinAds, leads, campaignsMeta: meta, targets: T, rangeDays: 30, today, statusOk: true, accountId: 'act_123' }).campaigns[0];
+const adRow = (c, id) => c.ads.find((a) => a.adId === id);
+
+test('same-named ads: a lead is counted on one ad only, by ad set', () => {
+  const c = twinReport([
+    lead({ adName: 'A', adSetName: 'Set two', meetingBooked: true, qualifiedMeeting: true }),
+    lead({ adName: 'A', adSetName: 'Set one' }),
+  ]);
+  assert.equal(c.meetings, 1);
+  assert.equal(adRow(c, '2').meetings, 1);
+  assert.equal(adRow(c, '2').leads, 1);
+  assert.equal(adRow(c, '1').meetings, 0);
+  assert.equal(adRow(c, '1').leads, 1);
+  assert.equal(c.ads.reduce((s, a) => s + a.meetings, 0), c.meetings);
+  assert.equal(c.ads.reduce((s, a) => s + a.leads, 0), c.leads);
+});
+
+test('same-named ads: with no ad set to go on, the lead goes to the bigger spender', () => {
+  const c = twinReport([
+    lead({ adName: 'A', meetingBooked: true, qualifiedMeeting: true }),
+    lead({ adName: 'A', adSetName: 'An old ad set name', meetingBooked: true, qualifiedMeeting: true }),
+  ]);
+  assert.equal(adRow(c, '1').meetings, 2);
+  assert.equal(adRow(c, '2').meetings, 0);
+  assert.equal(c.ads.reduce((s, a) => s + a.meetings, 0), c.meetings);
+});
+
+test('same-named ads: neither is flagged for switch-off while the name has a meeting', () => {
+  // Ad 1 has spent past target with no meeting of its own, but its twin has one and
+  // the tracker cannot always tell twins apart. Ad 3 has no twin and is flagged.
+  const c = twinReport([lead({ adName: 'A', adSetName: 'Set two', meetingBooked: true, qualifiedMeeting: true })]);
+  assert.equal(c.adWarning.state, 'flagged');
+  assert.deepEqual(c.adWarning.ads.map((a) => a.adId), ['3']);
+  assert.equal(adRow(c, '1').sharedNameMeetings, 1);
+});
+
+test('same-named ads: with no meeting on the name, the one past target is flagged as before', () => {
+  const c = twinReport([lead({ adName: 'C', meetingBooked: true, qualifiedMeeting: true })]);
+  assert.deepEqual(c.adWarning.ads.map((a) => a.adId).sort(), ['1']);
+});

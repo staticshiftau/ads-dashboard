@@ -170,7 +170,7 @@ export function adWarnings({ verdict, ads = [], targets = {}, statusOk, unmatche
 
   // Only an ad Meta itself reports as ACTIVE counts. The placeholder status does not.
   const active = ads.filter((a) => a.statusKnown === true && a.status === 'ACTIVE');
-  const flagged = active.filter((a) => a.spend >= target && a.meetings === 0);
+  const flagged = active.filter((a) => a.spend >= target && a.meetings === 0 && !(a.sharedNameMeetings > 0));
   if (flagged.length === 0) return none('none');
   if (flagged.length === active.length) return { state: 'all', ads: flagged };
   return { state: 'flagged', ads: flagged };
@@ -235,7 +235,7 @@ export function buildCampaignReports({
     const id = row['Campaign ID'];
     if (!id) continue;
     if (!campaigns.has(id)) {
-      campaigns.set(id, { id, spend: 0, adSpend: new Map(), leadRows: [] });
+      campaigns.set(id, { id, spend: 0, adSpend: new Map(), adSets: new Map(), leadRows: [] });
     }
     const c = campaigns.get(id);
     const spend = Number(row.Spend) || 0;
@@ -243,6 +243,7 @@ export function buildCampaignReports({
     if (row['Campaign Name']) nameToId.set(row['Campaign Name'], id);
     const adId = row['Ad ID'];
     if (adId) c.adSpend.set(adId, (c.adSpend.get(adId) || 0) + spend);
+    if (adId && row['Ad Set Name']) c.adSets.set(adId, String(row['Ad Set Name']).trim());
   }
 
   let unmatchedLeads = 0;
@@ -280,9 +281,34 @@ export function buildCampaignReports({
     const unmatchedAdLeads = c.leadRows.filter((l) => !adNames.has(l.adName));
     const unmatchedMeetings = unmatchedAdLeads.filter((l) => l.meetingBooked).length;
 
-    // Two ads sharing a name both get that name's leads, so neither is flagged wrongly.
+    // Each lead is counted on one ad, so the per-ad list adds up to the campaign.
+    // When two ads in the campaign share a name, the lead goes to the one in the lead's
+    // ad set; failing that, to the bigger spender (lowest ad id on a tie), the same
+    // rule as the ad table (adGroups.js).
+    const owner = new Map(); // lead -> adId
+    const byName = new Map();
+    for (const a of campaignAds) {
+      if (!byName.has(a.adName)) byName.set(a.adName, []);
+      byName.get(a.adName).push(a);
+    }
+    for (const l of c.leadRows) {
+      const twins = byName.get(l.adName);
+      if (!twins) continue;
+      const leadSet = String(l.adSetName || '').trim();
+      const inSet = leadSet ? twins.filter((a) => c.adSets.get(a.adId) === leadSet) : [];
+      const pool = inSet.length > 0 ? inSet : twins;
+      const winner = pool.reduce((best, a) => {
+        const diff = (c.adSpend.get(a.adId) || 0) - (c.adSpend.get(best.adId) || 0);
+        if (diff > 0) return a;
+        if (diff === 0 && String(a.adId) < String(best.adId)) return a;
+        return best;
+      });
+      owner.set(l, winner.adId);
+    }
+
     const adRows = campaignAds.map((a) => {
-      const mine = c.leadRows.filter((l) => l.adName === a.adName);
+      const mine = c.leadRows.filter((l) => owner.get(l) === a.adId);
+      const twins = byName.get(a.adName);
       return {
         adId: a.adId,
         adName: a.adName,
@@ -291,6 +317,10 @@ export function buildCampaignReports({
         spend: c.adSpend.get(a.adId) || 0,
         leads: mine.length,
         meetings: mine.filter((l) => l.meetingBooked).length,
+        // Meetings on every ad with this name in the campaign. The tracker cannot always
+        // tell twins apart, so an ad is not flagged while its name has a meeting.
+        sharedNameMeetings:
+          twins.length > 1 ? c.leadRows.filter((l) => l.adName === a.adName && l.meetingBooked).length : undefined,
       };
     });
 

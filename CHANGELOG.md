@@ -5,6 +5,23 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-11-20 - Meetings: a no-show or cancellation still counts for the ad, and the rules are on the page
+
+**What:**
+- A lead is a booked meeting when its `discovery` cell says Booked, No Show or Cancelled. Before this, only "Booked" counted, so a meeting vanished from every number once the call was lost.
+- A no-show or cancelled call is left out when `pick_up` is exactly unqualified or fake, or when the call was booked 3 days or less ahead (`call_scheduled_for` minus `call_booked_date`). A lost call with no usable dates still counts.
+- The "Meetings Booked" card says how many were held or are upcoming, no-shows and cancelled. A line under the cards says how far ahead the lost calls were booked, what was left out and why, and shows in yellow any `discovery` value the dashboard does not recognise.
+- The leads table badge reads Meeting, No show or Cancelled, or a grey "not counted" badge.
+- An "i" beside Meetings Booked, Qualified Meetings and the Meetings and Qual. Mtgs column headers opens the rules in plain words.
+- In the verdict panel, "Spend by ad" counts each lead on one ad. Two ads in a campaign sharing a name used to both show the same leads and meetings, so the list could add up to more than the campaign. The lead goes to the ad in its ad set, else the bigger spender. An ad is still not flagged for switch-off while any ad with its name in the campaign has a meeting.
+- New `src/lib/pipeline.js` (no imports) holds the rules, one pipeline summariser used by the server and both pages, and the on-screen wording. The pages no longer rebuild the pipeline numbers by hand.
+
+**Why:** Karl, 19 and 20 Nov: a no-show or cancellation is often down to the call being booked too far out, which is not the ad's fault. Calls lost within 3 days of booking, or marked unqualified or fake, say more about the lead and are left out.
+
+**Affected:** every meeting count, cost per meeting, campaign verdict, ad warning and stop warning. Last 30 days: no verdict changes on any client. Longer ranges rise (Nine 90 days 17 to 23, Ange 7 to 12, Static Shift 16 to 17, ExecLenz unchanged). The overview's Qualified filter means "has a meeting", so lost bookings now sit on its Qualified side. Four non-personal fields are added to what the browser receives.
+
+---
+
 ## 2026-11-19 - pick_up: "No pickup yet" and FALSE mean not picked up
 
 **What:**

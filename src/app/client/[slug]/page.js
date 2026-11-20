@@ -7,6 +7,8 @@ import { getClient } from '@/lib/clients';
 import MetricCard from '@/components/MetricCard';
 import AdTable from '@/components/AdTable';
 import { matchLeadsToAds, adsNeedingReplacement, replacementSpendFloor } from '@/lib/adGroups';
+import { summarisePipeline, meetingBreakdown } from '@/lib/pipeline';
+import LostMeetingsLine from '@/components/LostMeetingsLine';
 import CampaignTable from '@/components/CampaignTable';
 import SpendLeadsChart from '@/components/SpendLeadsChart';
 import PipelineFunnel from '@/components/PipelineFunnel';
@@ -197,23 +199,18 @@ export default function ClientPage({ params }) {
     return true;
   });
 
-  // Recalculate pipeline for filtered leads
-  const filteredPipeline =
-    qualFilter === 'all'
-      ? pipeline
-      : filteredLeads.length > 0
-        ? {
-            total: filteredLeads.length,
-            qualifiedLeads: filteredLeads.filter((l) => l.qualified).length,
-            pickedUp: filteredLeads.filter((l) => l.pickedUp).length,
-            meetingsBooked: filteredLeads.filter((l) => l.meetingBooked).length,
-            qualifiedMeetings: filteredLeads.filter((l) => l.qualifiedMeeting).length,
-            unqualifiedMeetings: filteredLeads.filter((l) => l.meetingBooked && !l.qualifiedMeeting).length,
-            strategyCalls: filteredLeads.filter((l) => l.strategyCall).length,
-            followUps: filteredLeads.filter((l) => l.followUp).length,
-            closed: filteredLeads.filter((l) => l.closed).length,
-          }
-        : { total: 0, qualifiedLeads: 0, pickedUp: 0, meetingsBooked: 0, qualifiedMeetings: 0, unqualifiedMeetings: 0, strategyCalls: 0, followUps: 0, closed: 0 };
+  // Pipeline for the filtered leads, from the same summariser the server uses.
+  const filteredPipeline = qualFilter === 'all' ? pipeline : summarisePipeline(filteredLeads);
+
+  // "6 held or upcoming, 1 no-show, 1 cancelled, 12% of leads"
+  const meetingsSubtext = [
+    meetingBreakdown(pipeline),
+    pipeline?.total > 0
+      ? `${(((pipeline?.meetingsBooked || 0) / pipeline.total) * 100).toFixed(0)}% of leads`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   // Date display
   const dateRangeLabel = (() => {
@@ -453,12 +450,9 @@ export default function ClientPage({ params }) {
             />
             <MetricCard
               label="Meetings Booked"
+              info
               value={pipeline?.meetingsBooked || 0}
-              subtext={
-                pipeline?.total > 0
-                  ? `${(((pipeline?.meetingsBooked || 0) / pipeline.total) * 100).toFixed(0)}% of leads`
-                  : undefined
-              }
+              subtext={meetingsSubtext || undefined}
               color={
                 pipeline?.meetingsBooked > 0
                   ? 'var(--color-orange)'
@@ -467,6 +461,7 @@ export default function ClientPage({ params }) {
             />
             <MetricCard
               label="Qualified Meetings"
+              info
               value={pipeline?.qualifiedMeetings || 0}
               subtext={`${pipeline?.unqualifiedMeetings || 0} unqualified`}
               color={
@@ -502,6 +497,8 @@ export default function ClientPage({ params }) {
               }
             />
           </div>
+
+          <LostMeetingsLine summary={pipeline} />
 
           <CampaignVerdict report={verdicts} loading={verdictsLoading} />
           <ClientSettings slug={slug} onSaved={() => fetchVerdicts(true)} />
@@ -714,6 +711,9 @@ export default function ClientPage({ params }) {
                   totalSpend={summary?.totalSpend}
                 />
               </div>
+              {qualFilter !== 'all' && (
+                <LostMeetingsLine summary={filteredPipeline} showBreakdown />
+              )}
 
               {/* Leads vs Meetings Chart */}
               <div className="mb-6">

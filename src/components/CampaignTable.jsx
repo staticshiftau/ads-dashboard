@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import InfoTip from './InfoTip';
 
 export default function CampaignTable({ ads, showClient = false, campaignPipelineStats = {} }) {
   const [sortBy, setSortBy] = useState('totalLeads');
@@ -133,13 +134,13 @@ export default function CampaignTable({ ads, showClient = false, campaignPipelin
               className="cursor-pointer hover:text-white"
               onClick={() => handleSort('meetings')}
             >
-              Meetings <SortIcon field="meetings" />
+              Meetings<InfoTip /> <SortIcon field="meetings" />
             </th>
             <th
               className="cursor-pointer hover:text-white"
               onClick={() => handleSort('qualifiedMeetings')}
             >
-              Qual. Mtgs <SortIcon field="qualifiedMeetings" />
+              Qual. Mtgs<InfoTip /> <SortIcon field="qualifiedMeetings" />
             </th>
             <th
               className="cursor-pointer hover:text-white"
