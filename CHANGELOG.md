@@ -5,6 +5,17 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-12-06 - An ad renamed in Meta keeps its leads
+
+**What:**
+- New matching step (d) in `matchLeadsToAds`: when a lead's ad name matches no Meta ad, it goes to the one ad in the same campaign and ad set, as long as that ad set holds exactly one ad and every word of the tracker's ad name is in the Meta name. Otherwise it stays unmatched, as before.
+
+**Why:** Karl, 6 Dec: the ExecLenz video test showed 2 meetings on the campaign but only 1 across its ads. "03/12/26 AI user groups" was renamed in Meta to "AI user groups (Cam's own)" on 4 Dec, after its 3 leads and 1 qualified meeting were written to the tracker, so the ad showed 0 leads on $163 spend and was missing from Generating Leads.
+
+**Affected:** `src/lib/adGroups.js`, two tests. Live ExecLenz video test now reads 1 / 3 / 2 leads and 0 / 1 / 1 qualified meetings, nothing unmatched. A rename that drops or changes words still lands in "Leads with no matching ad".
+
+---
+
 ## 2026-11-20 - Meetings: a no-show or cancellation still counts for the ad, and the rules are on the page
 
 **What:**

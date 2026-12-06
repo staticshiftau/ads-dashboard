@@ -44,6 +44,11 @@ function withRatios(row) {
   };
 }
 
+/** Lowercased words of a name, punctuation dropped, for the renamed-ad check. */
+function wordsOf(name) {
+  return String(name || '').toLowerCase().split(/[^a-z0-9+&']+/).filter(Boolean);
+}
+
 /** The tied ad with the most spend in the range wins; ad ID settles an exact tie. */
 function pickBySpend(candidates) {
   return candidates.reduce((best, c) => {
@@ -61,6 +66,9 @@ function pickBySpend(candidates) {
  *   (b) same campaign and ad name
  *   (c) same ad name, only when the lead's tracker campaign matches no Meta campaign
  *       in the list: the campaign was renamed in Meta after the lead was written.
+ *   (d) same campaign and ad set, the ad set holds exactly one Meta ad, and every word
+ *       of the tracker ad name is in that ad's name: the ad was renamed in Meta by
+ *       adding words after the lead was written (ExecLenz, 4 Dec 2026).
  *
  * Returns { ads, unmatched }. `ads` is the same list, in the same order, with lead and
  * meeting counts added. `unmatched` is never part of `ads`.
@@ -102,6 +110,13 @@ export function matchLeadsToAds(ads, leads) {
     if (candidates.length === 0 && !metaCampaigns.has(campaign)) {
       step = 'c';
       candidates = sameName;
+    }
+    if (candidates.length === 0 && name && adSet) {
+      const inSet = slots.filter((s) => s.campaign === campaign && s.adSet === adSet);
+      if (inSet.length === 1 && wordsOf(name).every((w) => wordsOf(inSet[0].name).includes(w))) {
+        step = 'd';
+        candidates = inSet;
+      }
     }
     if (candidates.length === 0) {
       unmatchedLeads.push(lead);

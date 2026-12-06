@@ -180,6 +180,36 @@ test('AC3: blank ad name and unknown ad name land in unmatched, with their track
   assert.ok(unmatched.rows.some((r) => r.adName === 'Deleted ad' && r.leads === 1 && r.meetings === 1));
 });
 
+test('Renamed ad: words added to the name in Meta still match, by campaign and its one-ad ad set', () => {
+  // ExecLenz 4 Dec 2026: "AI user groups" became "AI user groups (Cam's own)" after 3 leads and a meeting.
+  const renamed = ad({ adName: "AI user groups (Cam's own) | Lilac board", adSetName: 'Video 3' });
+  const other = ad({ adName: 'Nobody can show the board | Green screen', adSetName: 'Script 2' });
+  const { ads, unmatched } = matchLeadsToAds(
+    [renamed, other],
+    [
+      lead({ adName: 'AI user groups | Lilac board', adSetName: 'Video 3' }),
+      lead({ adName: 'AI user groups | Lilac board', adSetName: 'Video 3', meetingBooked: true, qualifiedMeeting: true }),
+    ]
+  );
+  const r = ads.find((a) => a.adId === renamed.adId);
+  assert.equal(r.totalLeads, 2);
+  assert.equal(r.meetings, 1);
+  assert.equal(r.qualifiedMeetings, 1);
+  assert.equal(ads.find((a) => a.adId === other.adId).totalLeads, 0);
+  assert.equal(unmatched.totalLeads, 0);
+});
+
+test('Renamed ad: no match when the ad set holds two ads, or the tracker name has words Meta lacks', () => {
+  const a1 = ad({ adName: 'Hook one (v2) | Board', adSetName: 'Set X' });
+  const a2 = ad({ adName: 'Hook two | Board', adSetName: 'Set X' });
+  const solo = ad({ adName: 'Hook three | Board', adSetName: 'Set Y' });
+  const { unmatched } = matchLeadsToAds(
+    [a1, a2, solo],
+    [lead({ adName: 'Hook one | Board', adSetName: 'Set X' }), lead({ adName: 'Hook four | Board', adSetName: 'Set Y' })]
+  );
+  assert.equal(unmatched.totalLeads, 2);
+});
+
 test('AC4: every ad keeps its fields and gains the pipeline ones; no ad is added or dropped', () => {
   const a1 = ad({ clientSlug: 'x', clientName: 'X', thumbnailUrl: 'https://img/t.jpg' });
   const { ads } = matchLeadsToAds([a1, ad({ adName: 'No leads | Gmail' })], [lead({ qualified: true })]);
