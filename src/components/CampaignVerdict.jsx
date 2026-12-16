@@ -164,7 +164,10 @@ function AdSetView({ c }) {
                           {a.meetings}
                         </td>
                         <td className="py-1 pr-3 text-right">{a.qualifiedMeetings}</td>
-                        <td className="py-1 pr-3" colSpan={4}></td>
+                        <td className="py-1 pr-3 text-right whitespace-nowrap">{money(a.costPerLead)}</td>
+                        <td className="py-1 pr-3 text-right whitespace-nowrap">{money(a.costPerMeeting)}</td>
+                        <td className="py-1 pr-3 text-right whitespace-nowrap">{money(a.costPerQualifiedMeeting)}</td>
+                        <td className="py-1"></td>
                       </tr>
                     ))}
                 </Fragment>

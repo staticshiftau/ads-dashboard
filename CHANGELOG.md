@@ -5,6 +5,16 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-12-16 - Each ad inside an ad set shows its own costs
+
+**What:** in the "By ad set" view, every nested ad shows cost per lead, per booked meeting and per qualified meeting ("-" when it has none).
+
+**Why:** Karl, 16 Dec, on the live view: wants the cost per meeting for each ad inside the ad set too.
+
+**Affected:** `verdict.js` (three cost fields on the nested ads), `CampaignVerdict.jsx`, one test. No count, verdict or warning changes.
+
+---
+
 ## 2026-12-16 - Full ad names, the ad set on every ad, a by-ad-set view, Meta form leads only
 
 **What:**

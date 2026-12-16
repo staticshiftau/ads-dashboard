@@ -253,7 +253,13 @@ function buildAdSetRows({ c, adRows, adSets, leadsSplit, accountId }) {
       link: other ? null : `${adsManagerLink(accountId, c.id, 'ads')}&selected_adset_ids=${id}`,
       ads: mine
         .filter((a) => a.spend > 0 || a.status === 'ACTIVE' || a.leads > 0)
-        .sort((a, b) => b.spend - a.spend),
+        .sort((a, b) => b.spend - a.spend)
+        .map((a) => ({
+          ...a,
+          costPerLead: a.leads > 0 ? a.spend / a.leads : null,
+          costPerMeeting: a.meetings > 0 ? a.spend / a.meetings : null,
+          costPerQualifiedMeeting: a.qualifiedMeetings > 0 ? a.spend / a.qualifiedMeetings : null,
+        })),
     });
   }
   return out.sort((a, b) => b.spend - a.spend);

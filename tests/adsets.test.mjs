@@ -343,3 +343,15 @@ test('AC14: without the new inputs, campaign figures and warnings are what they 
   assert.equal(after.adWarning.state, before.adWarning.state);
   assert.deepEqual(after.ads.map((a) => [a.adId, a.leads, a.meetings]), before.ads.map((a) => [a.adId, a.leads, a.meetings]));
 });
+
+// Karl, 16 Dec: each ad inside an ad set shows its own costs too.
+test('nested ads carry cost per lead, per booked meeting and per qualified meeting', () => {
+  const c = report();
+  const a3 = set(c, 's1').ads.find((a) => a.adId === '3');
+  assert.equal(cents(a3.costPerLead), cents(2217.41 / 2));
+  assert.equal(cents(a3.costPerMeeting), cents(2217.41));
+  assert.equal(a3.costPerQualifiedMeeting, null); // its meeting was not qualified
+  const a4 = set(c, 's3').ads.find((a) => a.adId === '4');
+  assert.equal(a4.costPerLead, null); // no spend, no leads: no cost, never $0 or Infinity
+  assert.equal(a4.costPerMeeting, null);
+});
