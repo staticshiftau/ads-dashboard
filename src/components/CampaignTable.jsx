@@ -225,7 +225,7 @@ function CampaignRow({ campaign, showClient, isExpanded, onToggle }) {
           <td className="font-medium text-[12px]">{campaign.clientName || '-'}</td>
         )}
         <td>
-          <div className="max-w-[300px] truncate font-medium text-[12px]">
+          <div className="min-w-[200px] max-w-[420px] whitespace-normal break-words font-medium text-[12px]">
             {campaign.campaignName}
           </div>
         </td>
@@ -293,8 +293,9 @@ function CampaignRow({ campaign, showClient, isExpanded, onToggle }) {
             <td></td>
             {showClient && <td></td>}
             <td>
-              <div className="max-w-[280px] truncate text-[11px] pl-4" style={{ color: 'var(--color-text-muted)' }}>
+              <div className="min-w-[200px] max-w-[420px] whitespace-normal break-words text-[11px] pl-4" style={{ color: 'var(--color-text-muted)' }}>
                 ↳ {ad.adName}
+                {ad.adSetName && <div className="text-[10px] pl-3">Ad set: {ad.adSetName}</div>}
               </div>
             </td>
             <td>

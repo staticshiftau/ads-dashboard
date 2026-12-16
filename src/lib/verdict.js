@@ -202,13 +202,73 @@ function adsManagerLink(accountId, campaignId, level = 'ads') {
   return `https://adsmanager.facebook.com/adsmanager/manage/${level}?act=${act}&selected_campaign_ids=${campaignId}`;
 }
 
+const OTHER_SET = '__other';
+
+function budgetOf(info) {
+  if (!info) return null;
+  if (info.dailyBudget) return { kind: 'daily', amount: info.dailyBudget };
+  if (info.lifetimeBudget) return { kind: 'lifetime', amount: info.lifetimeBudget };
+  if (info.campaignDailyBudget || info.campaignLifetimeBudget) return { kind: 'campaign' };
+  return null;
+}
+
+/**
+ * The campaign's ad sets, each with its spend (from the insight rows, so spend on
+ * archived ads still counts), leads and meetings (the sum of its ads, so every lead
+ * sits on one ad set), status and budget. Insight rows with no ad set id go to an
+ * "Other spend" row. Ad sets that spent, are live, or hold a lead are listed.
+ */
+function buildAdSetRows({ c, adRows, adSets, leadsSplit, accountId }) {
+  const ids = new Set(c.setSpend.keys());
+  for (const a of adRows) {
+    if (a.adSetId) ids.add(a.adSetId);
+    else if (a.leads > 0) ids.add(OTHER_SET);
+  }
+
+  const out = [];
+  for (const id of ids) {
+    const other = id === OTHER_SET;
+    const info = other ? null : adSets?.get(id) || null;
+    const mine = adRows.filter((a) => (a.adSetId || OTHER_SET) === id);
+    const spend = c.setSpend.get(id) || 0;
+    const live = info ? info.effectiveStatus === 'ACTIVE' : mine.some((a) => a.status === 'ACTIVE');
+    const leads = leadsSplit ? mine.reduce((n, a) => n + a.leads, 0) : null;
+    if (spend <= 0 && !live && !(leads > 0)) continue;
+    const meetings = leadsSplit ? mine.reduce((n, a) => n + a.meetings, 0) : null;
+    const qualifiedMeetings = leadsSplit ? mine.reduce((n, a) => n + a.qualifiedMeetings, 0) : null;
+    out.push({
+      id,
+      other,
+      name: other ? 'Other spend' : info?.name || c.setNames.get(id) || `Ad set ${id}`,
+      status: other ? null : info?.statusLabel || 'Unknown',
+      live,
+      budget: other ? null : budgetOf(info),
+      spend,
+      leads,
+      meetings,
+      qualifiedMeetings,
+      costPerLead: leads > 0 ? spend / leads : null,
+      costPerMeeting: meetings > 0 ? spend / meetings : null,
+      costPerQualifiedMeeting: qualifiedMeetings > 0 ? spend / qualifiedMeetings : null,
+      link: other ? null : `${adsManagerLink(accountId, c.id, 'ads')}&selected_adset_ids=${id}`,
+      ads: mine
+        .filter((a) => a.spend > 0 || a.status === 'ACTIVE' || a.leads > 0)
+        .sort((a, b) => b.spend - a.spend),
+    });
+  }
+  return out.sort((a, b) => b.spend - a.spend);
+}
+
 /**
  * The one shared join of Meta spend to tracker leads, used by every page.
  *
- * rows:          daily Meta insight rows for the range ('Campaign ID', 'Campaign Name', 'Ad ID', 'Ad Name', Spend)
- * ads:           every ad in the account with its real status ({ adId, adName, campaignId, status, statusKnown })
+ * rows:          daily Meta insight rows for the range ('Campaign ID', 'Campaign Name', 'Ad ID', 'Ad Name',
+ *                'Ad Set ID', 'Ad Set Name', Spend)
+ * ads:           every ad in the account with its real status ({ adId, adName, campaignId, adSetId, status, statusKnown })
  * leads:         processed tracker leads for the same range
  * campaignsMeta: { [campaignId]: { name, startTime } } from Meta
+ * adSets:        Map of ad set id to { name, statusLabel, effectiveStatus, dailyBudget, ... } from
+ *                fetchMetaAdSets, or null when Meta could not be read (the view then says so)
  *
  * Campaigns are grouped by Meta campaign id, so a renamed campaign stays one row.
  * Leads join to a campaign by any name that campaign has carried.
@@ -223,6 +283,7 @@ export function buildCampaignReports({
   today,
   statusOk,
   accountId,
+  adSets = null,
 }) {
   const campaigns = new Map();
   const nameToId = new Map();
@@ -235,7 +296,18 @@ export function buildCampaignReports({
     const id = row['Campaign ID'];
     if (!id) continue;
     if (!campaigns.has(id)) {
-      campaigns.set(id, { id, spend: 0, adSpend: new Map(), adSets: new Map(), leadRows: [] });
+      // adSetNameByAdId: the insight ad set name per ad, used by the twin-ad lead rule below.
+      // setSpend / setNames / setByAd: spend and names by Meta ad set id, for the ad set view.
+      campaigns.set(id, {
+        id,
+        spend: 0,
+        adSpend: new Map(),
+        adSetNameByAdId: new Map(),
+        setSpend: new Map(),
+        setNames: new Map(),
+        setByAd: new Map(),
+        leadRows: [],
+      });
     }
     const c = campaigns.get(id);
     const spend = Number(row.Spend) || 0;
@@ -243,7 +315,11 @@ export function buildCampaignReports({
     if (row['Campaign Name']) nameToId.set(row['Campaign Name'], id);
     const adId = row['Ad ID'];
     if (adId) c.adSpend.set(adId, (c.adSpend.get(adId) || 0) + spend);
-    if (adId && row['Ad Set Name']) c.adSets.set(adId, String(row['Ad Set Name']).trim());
+    if (adId && row['Ad Set Name']) c.adSetNameByAdId.set(adId, String(row['Ad Set Name']).trim());
+    const setId = row['Ad Set ID'] || OTHER_SET;
+    c.setSpend.set(setId, (c.setSpend.get(setId) || 0) + spend);
+    if (row['Ad Set ID'] && row['Ad Set Name']) c.setNames.set(setId, String(row['Ad Set Name']).trim());
+    if (adId && row['Ad Set ID']) c.setByAd.set(adId, row['Ad Set ID']);
   }
 
   let unmatchedLeads = 0;
@@ -295,7 +371,7 @@ export function buildCampaignReports({
       const twins = byName.get(l.adName);
       if (!twins) continue;
       const leadSet = String(l.adSetName || '').trim();
-      const inSet = leadSet ? twins.filter((a) => c.adSets.get(a.adId) === leadSet) : [];
+      const inSet = leadSet ? twins.filter((a) => c.adSetNameByAdId.get(a.adId) === leadSet) : [];
       const pool = inSet.length > 0 ? inSet : twins;
       const winner = pool.reduce((best, a) => {
         const diff = (c.adSpend.get(a.adId) || 0) - (c.adSpend.get(best.adId) || 0);
@@ -309,14 +385,18 @@ export function buildCampaignReports({
     const adRows = campaignAds.map((a) => {
       const mine = c.leadRows.filter((l) => owner.get(l) === a.adId);
       const twins = byName.get(a.adName);
+      const adSetId = a.adSetId || c.setByAd.get(a.adId) || null;
       return {
         adId: a.adId,
         adName: a.adName,
+        adSetId,
+        adSetName: (adSetId && (adSets?.get(adSetId)?.name || c.setNames.get(adSetId))) || c.adSetNameByAdId.get(a.adId) || '',
         status: a.status,
         statusKnown: a.statusKnown === true,
         spend: c.adSpend.get(a.adId) || 0,
         leads: mine.length,
         meetings: mine.filter((l) => l.meetingBooked).length,
+        qualifiedMeetings: mine.filter((l) => l.qualifiedMeeting).length,
         // Meetings on every ad with this name in the campaign. The tracker cannot always
         // tell twins apart, so an ad is not flagged while its name has a meeting.
         sharedNameMeetings:
@@ -335,6 +415,16 @@ export function buildCampaignReports({
     const stop = paused
       ? false
       : stopWarning({ verdict, spend: c.spend, qualifiedMeetings: figures.qualifiedMeetings, targets });
+
+    // By ad set. Without ad statuses there are no ad rows, so leads cannot be split.
+    const leadsSplit = !!statusOk;
+    const adSetRows = buildAdSetRows({ c, adRows, adSets, leadsSplit, accountId });
+    const budgetHolder = adSets ? [...adSets.values()].find((s) => s.campaignId === c.id) : null;
+    const campaignBudget = budgetHolder?.campaignDailyBudget
+      ? { kind: 'daily', amount: budgetHolder.campaignDailyBudget }
+      : budgetHolder?.campaignLifetimeBudget
+        ? { kind: 'lifetime', amount: budgetHolder.campaignLifetimeBudget }
+        : null;
 
     reports.push({
       id: c.id,
@@ -356,6 +446,10 @@ export function buildCampaignReports({
       stop,
       link: adsManagerLink(accountId, c.id, 'ads'),
       campaignLink: adsManagerLink(accountId, c.id, 'campaigns'),
+      adSetRows,
+      adSetDetails: !!adSets,
+      leadsSplit,
+      campaignBudget,
     });
   }
 

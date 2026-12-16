@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { clients } from '@/lib/clients';
-import { fetchMetaInsights, fetchMetaAdStatuses, fetchMetaCampaigns } from '@/lib/meta';
+import { fetchMetaInsights, fetchMetaAdStatuses, fetchMetaCampaigns, fetchMetaAdSets } from '@/lib/meta';
 import {
   fetchAllLeadsWithStatus,
   processLeads,
@@ -61,10 +61,13 @@ export async function GET(request) {
         return { ...base, state: 'leads_unavailable' };
       }
 
-      const [rows, statusMap, campaignsMeta] = await Promise.all([
+      // fetchMetaAdSets never throws: a failed ad set read leaves verdicts intact and
+      // the ad set view says what it could not read.
+      const [rows, statusMap, campaignsMeta, adSets] = await Promise.all([
         fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter }),
         fetchMetaAdStatuses(client.fbAdAccountId, client.metaCampaignFilter, { fresh }),
         fetchMetaCampaigns(client.fbAdAccountId, { fresh }),
+        fetchMetaAdSets(client.fbAdAccountId, client.metaCampaignFilter, { fresh }),
       ]);
       if (!rows || !campaignsMeta) return { ...base, state: 'meta_unavailable' };
 
@@ -77,6 +80,7 @@ export async function GET(request) {
             adId,
             adName: info.name,
             campaignId: info.campaignId,
+            adSetId: info.adSetId || null,
             status: info.effectiveStatus,
             statusKnown: true,
           }))
@@ -93,6 +97,7 @@ export async function GET(request) {
         today,
         statusOk: !!statusMap,
         accountId: client.fbAdAccountId,
+        adSets,
       });
 
       return { ...base, state: 'ok', targets, rangeDays, ...report };

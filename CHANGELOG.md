@@ -5,6 +5,21 @@ Format: date, what changed, why, what was affected.
 
 ---
 
+## 2026-12-16 - Full ad names, the ad set on every ad, a by-ad-set view, Meta form leads only
+
+**What:**
+- Ad, ad set and campaign names wrap instead of being cut off, in every table and list.
+- Every ad row shows its ad set (ad table in every mode, campaign table, verdict "Spend by ad", Generating Leads, Need Replacement, leads table, switch-off warnings). An ad that has not spent yet now shows its ad set too.
+- Each campaign verdict has a "By ad set" view: status, budget now, spend, leads, booked and qualified meetings, cost per lead and per meeting, an Ads Manager link, and the ads nested under each ad set. Ad set spend comes from Meta's daily rows, so spend on archived ads still counts; leads and meetings are the sum of the ad set's ads.
+- Meta's own lead figure is form leads only (`onsite_conversion.lead_grouped`, else `leadgen.other`), never plain `lead`.
+- One new read-only Meta call per client: the ad set list (`fetchMetaAdSets`). It never throws; if it fails, the view says so and verdicts are unchanged.
+
+**Why:** Karl, 15 Dec: deciding what to switch off on Nine, he could not tell ads apart. Names were clipped and the same script runs in two ad sets. He wants the numbers by ad set. Plain `lead` double-counts on Nine's older ads, which also fire a pixel Lead (Karl's ruling, 15 Dec).
+
+**Affected:** the daily "Spend vs Form Leads (Meta)" chart on Nine moves: 93 Meta leads become 78 over the 90 days to 15 Dec. ExecLenz, Static Shift and Ange do not move. The health check now compares the tracker with Meta form leads. No verdict, warning or tracker count changes. Where an ad was renamed in Meta and the ad table shows it under the tracker's old ad set name, the verdict view shows Meta's current ad set.
+
+---
+
 ## 2026-12-06 - An ad renamed in Meta keeps its leads
 
 **What:**

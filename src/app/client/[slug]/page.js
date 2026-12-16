@@ -537,13 +537,18 @@ export default function ClientPage({ params }) {
                         {leadAds.map((ad, i) => (
                           <div
                             key={i}
-                            className="flex items-center justify-between text-xs p-2 rounded"
+                            className="flex items-center justify-between gap-3 text-xs p-2 rounded"
                             style={{ background: 'rgba(34,197,94,0.08)' }}
                           >
-                            <span className="truncate max-w-[200px]">
+                            <span className="break-words min-w-0">
                               {ad.adName}
+                              {ad.adSetName && (
+                                <span className="block text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
+                                  Ad set: {ad.adSetName}
+                                </span>
+                              )}
                             </span>
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
                               <span style={{ color: 'var(--color-green)' }}>
                                 {ad.totalLeads} leads
                               </span>
@@ -620,13 +625,18 @@ export default function ClientPage({ params }) {
                           .map((ad, i) => (
                             <div
                               key={i}
-                              className="flex items-center justify-between text-xs p-2 rounded"
+                              className="flex items-center justify-between gap-3 text-xs p-2 rounded"
                               style={{ background: 'rgba(239,68,68,0.08)' }}
                             >
-                              <span className="truncate max-w-[200px]">
+                              <span className="break-words min-w-0">
                                 {ad.adName}
+                                {ad.adSetName && (
+                                  <span className="block text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
+                                    Ad set: {ad.adSetName}
+                                  </span>
+                                )}
                               </span>
-                              <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
                                 <span style={{ color: 'var(--color-red)' }}>
                                   {ad.totalLeads === 0
                                     ? '0 leads'

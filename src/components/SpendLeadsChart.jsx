@@ -72,7 +72,7 @@ export default function SpendLeadsChart({ rawRows }) {
 
   return (
     <div className="glass-card p-5">
-      <h3 className="text-sm font-semibold mb-4">Daily Spend vs Leads</h3>
+      <h3 className="text-sm font-semibold mb-4">Daily Spend vs Form Leads (Meta)</h3>
       <ResponsiveContainer width="100%" height={280}>
         <BarChart data={data} barGap={2}>
           <CartesianGrid
@@ -116,7 +116,7 @@ export default function SpendLeadsChart({ rawRows }) {
           <Bar
             yAxisId="leads"
             dataKey="leads"
-            name="Leads"
+            name="Form leads (Meta)"
             fill="var(--color-green)"
             radius={[3, 3, 0, 0]}
           />

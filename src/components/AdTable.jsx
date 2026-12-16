@@ -138,7 +138,7 @@ export default function AdTable({ ads, showClient = false, unmatched = null, lev
                   row={ad}
                   showClient={showClient}
                   name={ad.adName}
-                  sub={ad.adSetName || ad.campaignName}
+                  sub={adSub(ad)}
                   onPicture={setPicture}
                 />
               ))}
@@ -187,8 +187,7 @@ export default function AdTable({ ads, showClient = false, unmatched = null, lev
                                   depth={2}
                                   expander=""
                                   name={ad.adName}
-                                  sub={[ad.campaignName, ad.adSetName].filter(Boolean).join(' · ')}
-                                  wrapName
+                                  sub={adSub(ad)}
                                   onPicture={setPicture}
                                 />
                               ))}
@@ -205,8 +204,7 @@ export default function AdTable({ ads, showClient = false, unmatched = null, lev
                           depth={1}
                           expander=""
                           name={ad.adName}
-                          sub={[ad.campaignName, ad.adSetName].filter(Boolean).join(' · ')}
-                          wrapName
+                          sub={adSub(ad)}
                           onPicture={setPicture}
                         />
                       ))}
@@ -332,9 +330,18 @@ function LeadBadge({ leads, spend }) {
 }
 
 /** One row of numbers: an individual ad, or a group of ads. Same columns either way. */
-function DataRow({ row, showClient, name, sub, depth = 0, expander, onToggle, highlight, wrapName, onPicture }) {
+// Under an ad's name: its ad set, then its campaign. The same script can run in two ad
+// sets, so the name alone does not say which ad this is (Karl, 15 Dec 2026).
+function adSub(ad) {
+  return [ad.adSetName && `Ad set: ${ad.adSetName}`, ad.campaignName && `Campaign: ${ad.campaignName}`]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function DataRow({ row, showClient, name, sub, depth = 0, expander, onToggle, highlight, onPicture }) {
   const hasExpanderCell = expander !== undefined;
-  const nameWidth = wrapName ? 420 : 250;
+  // Names wrap, never clip. The width only decides where a long name breaks.
+  const nameWidth = 420;
   return (
     <tr
       className={onToggle ? 'cursor-pointer' : undefined}
@@ -361,9 +368,9 @@ function DataRow({ row, showClient, name, sub, depth = 0, expander, onToggle, hi
             </span>
           ) : null}
           <Thumb row={row} name={name} onPicture={onPicture} />
-          <div style={{ minWidth: 0 }}>
+          <div className="whitespace-normal" style={{ minWidth: 300 }}>
             <div
-              className={`font-medium text-[12px] ${wrapName ? 'break-words' : 'truncate'}`}
+              className="font-medium text-[12px] break-words"
               style={{ maxWidth: nameWidth }}
               title={name}
             >
@@ -371,7 +378,7 @@ function DataRow({ row, showClient, name, sub, depth = 0, expander, onToggle, hi
             </div>
             {sub && (
               <div
-                className={`text-[10px] ${wrapName ? 'break-words' : 'truncate'}`}
+                className="text-[10px] break-words"
                 style={{ color: 'var(--color-text-muted)', maxWidth: nameWidth }}
                 title={sub}
               >

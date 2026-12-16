@@ -140,10 +140,14 @@ export default function LeadsTable({ leads, showClient }) {
                 </td>
                 <td>
                   <div
-                    className="text-xs max-w-[200px] truncate"
-                    title={lead.adName}
+                    className="text-xs min-w-[180px] max-w-[320px] whitespace-normal break-words"
                   >
                     {lead.adName || '-'}
+                    {lead.adSetName && (
+                      <div className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
+                        Ad set: {lead.adSetName}
+                      </div>
+                    )}
                   </div>
                 </td>
                 <td>

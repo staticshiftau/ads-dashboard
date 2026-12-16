@@ -9,6 +9,7 @@ import {
   fetchMetaAdStatuses,
   applyMetaStatuses,
   getNewAdsFromMeta,
+  fetchMetaAdSets,
 } from '@/lib/meta';
 
 export const dynamic = 'force-dynamic';
@@ -40,9 +41,11 @@ async function fetchClientAds(client, days, { since, until } = {}) {
   }
 
   // Fetch insights and statuses from Meta in parallel
-  const [rows, statusMap] = await Promise.all([
+  // The ad set list only names the ad set of an ad that has not spent yet. It never throws.
+  const [rows, statusMap, adSets] = await Promise.all([
     fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter }),
     fetchMetaAdStatuses(client.fbAdAccountId, client.metaCampaignFilter),
+    fetchMetaAdSets(client.fbAdAccountId, client.metaCampaignFilter),
   ]);
 
   if (!rows) {
@@ -65,7 +68,7 @@ async function fetchClientAds(client, days, { since, until } = {}) {
 
   // Add newly launched ads that have no insights data yet
   const existingAdIds = new Set(ads.map((a) => a.adId).filter(Boolean));
-  const newAds = getNewAdsFromMeta(statusMap, existingAdIds);
+  const newAds = getNewAdsFromMeta(statusMap, existingAdIds, adSets);
   ads = [...ads, ...newAds];
 
   const summary = getClientSummary(rows);

@@ -72,7 +72,7 @@ function checkLeadDates(clientLeads) {
 
 /**
  * Check 3: Meta vs sheet lead count sanity
- * Compares Meta's reported leads (from actions) vs sheet lead count over the same period
+ * Compares Meta's form leads (getLeads: lead_grouped or leadgen.other, never plain lead) vs sheet lead count over the same period
  */
 async function checkLeadCountSanity(client, clientLeads, days = 7) {
   if (!client.fbAdAccountId) return { status: 'skip', message: 'No ad account' };
@@ -89,7 +89,7 @@ async function checkLeadCountSanity(client, clientLeads, days = 7) {
     if (metaLeadCount > 0 && sheetLeadCount === 0) {
       return {
         status: 'fail',
-        message: `Meta reports ${metaLeadCount} leads (last ${days}d) but sheet has 0. Spend: $${metaSpend.toFixed(2)}`,
+        message: `Meta reports ${metaLeadCount} form leads (last ${days}d) but sheet has 0. Spend: $${metaSpend.toFixed(2)}`,
       };
     }
 
@@ -99,7 +99,7 @@ async function checkLeadCountSanity(client, clientLeads, days = 7) {
       if (ratio < 0.5) {
         return {
           status: 'warn',
-          message: `Sheet has ${sheetLeadCount} leads vs Meta's ${metaLeadCount} (last ${days}d). Possible data gap.`,
+          message: `Sheet has ${sheetLeadCount} leads vs Meta's ${metaLeadCount} form leads (last ${days}d). Possible data gap.`,
         };
       }
     }
@@ -114,7 +114,7 @@ async function checkLeadCountSanity(client, clientLeads, days = 7) {
 
     return {
       status: 'pass',
-      message: `Sheet: ${sheetLeadCount} leads, Meta: ${metaLeadCount} leads, Spend: $${metaSpend.toFixed(2)} (last ${days}d)`,
+      message: `Sheet: ${sheetLeadCount} leads, Meta: ${metaLeadCount} form leads, Spend: $${metaSpend.toFixed(2)} (last ${days}d)`,
     };
   } catch (err) {
     return { status: 'warn', message: `Sanity check error: ${err.message}` };

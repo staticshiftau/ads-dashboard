@@ -12,22 +12,19 @@ const statusCache = {};
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
- * Extract lead count from Meta actions array.
+ * Form leads from a Meta actions array: `onsite_conversion.lead_grouped`, else
+ * `leadgen.other`, else 0. Never plain `lead`, which adds pixel Lead events on top
+ * (Nine's older ads fire both, so `lead` double-counts: 93 against 78 form leads over
+ * 90 days to 15 Dec 2026). Ruled by Karl, 15 Dec 2026.
  */
-function getLeads(actions) {
+const FORM_LEAD_TYPES = ['onsite_conversion.lead_grouped', 'leadgen.other'];
+export function getLeads(actions) {
   if (!actions || !Array.isArray(actions)) return 0;
-  const leadAction = actions.find((a) => {
-    const t = a.action_type || '';
-    return (
-      t.includes('lead') ||
-      t.includes('registration') ||
-      t.includes('contact') ||
-      t === 'offsite_conversion.fb_pixel_lead' ||
-      t === 'leadgen_grouped' ||
-      t === 'onsite_conversion.lead_grouped'
-    );
-  });
-  return leadAction ? parseFloat(leadAction.value) : 0;
+  for (const type of FORM_LEAD_TYPES) {
+    const found = actions.find((a) => a.action_type === type);
+    if (found) return parseFloat(found.value) || 0;
+  }
+  return 0;
 }
 
 /**
@@ -58,6 +55,31 @@ function mapMetaStatus(metaStatus) {
     IN_PROCESS: 'PROCESSING',
   };
   return mapping[metaStatus] || metaStatus;
+}
+
+/**
+ * Meta's effective_status in plain words, for the ad set view. Unknown or missing
+ * means the status could not be read: never shown as "Off".
+ */
+const STATUS_WORDS = {
+  ACTIVE: 'Active',
+  PAUSED: 'Off',
+  CAMPAIGN_PAUSED: 'Off (campaign)',
+  ADSET_PAUSED: 'Off (ad set)',
+  ARCHIVED: 'Archived',
+  DELETED: 'Deleted',
+  DISAPPROVED: 'Disapproved',
+  PENDING_REVIEW: 'In review',
+  PREAPPROVED: 'In review',
+  PENDING_BILLING_INFO: 'Billing issue',
+  WITH_ISSUES: 'With issues',
+  IN_PROCESS: 'Processing',
+};
+export function statusWords(metaStatus) {
+  if (!metaStatus) return 'Unknown';
+  if (STATUS_WORDS[metaStatus]) return STATUS_WORDS[metaStatus];
+  const words = String(metaStatus).toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
@@ -140,7 +162,7 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
   // this call took 16 seconds, and 88 with pictures (measured 19 Nov 2026). Meta's CONTAIN
   // may be looser than ours, so the exact filter below still runs.
   const filtering = campaignFilterParam(campaignFilter);
-  const base = `${META_BASE_URL}/${adAccountId}/ads?limit=500&access_token=${token}${filtering}&fields=id,name,effective_status,campaign{id,name}`;
+  const base = `${META_BASE_URL}/${adAccountId}/ads?limit=500&access_token=${token}${filtering}&fields=id,name,effective_status,campaign{id,name},adset{id}`;
   // The ad picture rides on this call (no extra request). If Meta refuses the creative
   // fields, ask again without them: statuses must never depend on pictures.
   let ads = await fetchAllPages(`${base},${CREATIVE_FIELDS}`);
@@ -156,6 +178,7 @@ export async function fetchMetaAdStatuses(adAccountId, campaignFilter = null, { 
       effectiveStatus: ad.effective_status,
       campaignName,
       campaignId: ad.campaign?.id || null,
+      adSetId: ad.adset?.id || null,
       ...pictureFields(ad.creative),
     });
   }
@@ -201,6 +224,55 @@ export async function fetchMetaCampaigns(adAccountId, { fresh = false } = {}) {
   }
   campaignCache[adAccountId] = { data, timestamp: Date.now() };
   return data;
+}
+
+/**
+ * Every ad set for a client: name, status, budgets (in dollars, Meta sends cents) and
+ * the campaign's budget when the campaign holds it. Returns a Map of ad set id to
+ * details, or null if Meta could not be read. Never throws: a timeout here must not take
+ * the verdict panel down (ad set view spec, P2). Read-only.
+ */
+const adSetCache = {};
+const dollars = (v) => {
+  const n = Number(v);
+  return isFinite(n) && n > 0 ? n / 100 : null;
+};
+export async function fetchMetaAdSets(adAccountId, campaignFilter = null, { fresh = false } = {}) {
+  const token = process.env.META_ACCESS_TOKEN;
+  if (!token || !adAccountId) return null;
+
+  const cacheKey = `${adAccountId}_${campaignFilter || 'all'}`;
+  const cached = adSetCache[cacheKey];
+  if (!fresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) return cached.data;
+
+  try {
+    const url =
+      `${META_BASE_URL}/${adAccountId}/adsets?limit=500&access_token=${token}${campaignFilterParam(campaignFilter)}` +
+      `&fields=id,name,effective_status,daily_budget,lifetime_budget,campaign{id,name,daily_budget,lifetime_budget}`;
+    const sets = await fetchAllPages(url);
+    if (!sets) return null;
+
+    const data = new Map();
+    for (const s of sets) {
+      if (campaignFilter && !(s.campaign?.name || '').includes(campaignFilter)) continue;
+      data.set(s.id, {
+        id: s.id,
+        name: s.name,
+        campaignId: s.campaign?.id || null,
+        effectiveStatus: s.effective_status || null,
+        statusLabel: statusWords(s.effective_status),
+        dailyBudget: dollars(s.daily_budget),
+        lifetimeBudget: dollars(s.lifetime_budget),
+        campaignDailyBudget: dollars(s.campaign?.daily_budget),
+        campaignLifetimeBudget: dollars(s.campaign?.lifetime_budget),
+      });
+    }
+    adSetCache[cacheKey] = { data, timestamp: Date.now() };
+    return data;
+  } catch (err) {
+    console.error('[meta.js] ad set read failed', err?.message || err);
+    return null;
+  }
 }
 
 /**
@@ -267,7 +339,7 @@ export async function fetchMetaInsights(adAccountId, days = 30, { since: sincePa
   // Spend and actions are fetched separately. On some accounts (Ange's, Oct 2026)
   // requesting `actions` in the same call makes Meta report most spend as 0.
   const [metricRows, actionRows] = await Promise.all([
-    fetchAllPages(`${baseUrl}&fields=ad_id,ad_name,campaign_id,campaign_name,adset_name,spend,impressions,clicks`),
+    fetchAllPages(`${baseUrl}&fields=ad_id,ad_name,campaign_id,campaign_name,adset_id,adset_name,spend,impressions,clicks`),
     fetchAllPages(`${baseUrl}&fields=ad_id,actions`),
   ]);
   if (!metricRows || !actionRows) return null;
@@ -292,6 +364,7 @@ export async function fetchMetaInsights(adAccountId, days = 30, { since: sincePa
     'Ad ID': row.ad_id,
     'Campaign Name': row.campaign_name,
     'Campaign ID': row.campaign_id,
+    'Ad Set ID': row.adset_id,
     'Ad Set Name': row.adset_name,
     Status: 'ACTIVE', // placeholder — will be overridden by status fetch
     Spend: parseFloat(row.spend) || 0,
@@ -343,9 +416,9 @@ export function applyMetaStatuses(ads, statusMap) {
 
 /**
  * Get ads from Meta that have a status but no insights data
- * (newly launched ads with no spend yet).
+ * (newly launched ads with no spend yet). Their ad set name comes from the ad set list.
  */
-export function getNewAdsFromMeta(statusMap, existingAdIds) {
+export function getNewAdsFromMeta(statusMap, existingAdIds, adSets = null) {
   if (!statusMap) return [];
 
   const newAds = [];
@@ -361,7 +434,7 @@ export function getNewAdsFromMeta(statusMap, existingAdIds) {
       adName: info.name,
       adId: adId,
       campaignName: info.campaignName || '',
-      adSetName: '',
+      adSetName: (info.adSetId && adSets?.get(info.adSetId)?.name) || '',
       thumbnailUrl: info.thumbnailUrl || null,
       imageUrl: info.imageUrl || null,
       isVideo: !!info.isVideo,
