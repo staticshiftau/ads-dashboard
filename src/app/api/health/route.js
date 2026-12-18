@@ -78,7 +78,7 @@ async function checkLeadCountSanity(client, clientLeads, days = 7) {
   if (!client.fbAdAccountId) return { status: 'skip', message: 'No ad account' };
 
   try {
-    const metaRows = await fetchMetaInsights(client.fbAdAccountId, days, { campaignFilter: client.metaCampaignFilter });
+    const metaRows = await fetchMetaInsights(client.fbAdAccountId, days, { campaignFilter: client.metaCampaignFilter, timeZone: client.timeZone });
     if (!metaRows) return { status: 'warn', message: 'Could not fetch Meta insights' };
 
     const metaLeadCount = metaRows.reduce((sum, r) => sum + (r.Leads || 0), 0);
@@ -222,7 +222,7 @@ export async function GET() {
         .filter((c) => !c.isAgency)
         .map(async (client) => {
           const clientLeads = leadsByClient[client.slug] || [];
-          const recentLeads = filterLeadsByDays(clientLeads, 7);
+          const recentLeads = filterLeadsByDays(clientLeads, 7, client.timeZone);
 
           const metaAccess = await checkMetaAccess(client);
 

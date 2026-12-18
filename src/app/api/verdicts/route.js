@@ -55,7 +55,7 @@ export async function GET(request) {
       // fetchMetaAdSets never throws: a failed ad set read leaves verdicts intact and
       // the ad set view says what it could not read.
       const [rows, statusMap, campaignsMeta, adSets] = await Promise.all([
-        fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter }),
+        fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter, timeZone: client.timeZone }),
         fetchMetaAdStatuses(client.fbAdAccountId, client.metaCampaignFilter, { fresh }),
         fetchMetaCampaigns(client.fbAdAccountId, { fresh }),
         fetchMetaAdSets(client.fbAdAccountId, client.metaCampaignFilter, { fresh }),

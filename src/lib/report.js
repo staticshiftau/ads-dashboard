@@ -201,7 +201,7 @@ export function buildClientReport({
 
   const { processLeads, filterLeadsByDays, filterLeadsByDateRange } = leadFns;
   let leads = processLeads(leadsResult.value.leads).filter((l) => l.clientSlug === client.slug);
-  leads = since && until ? filterLeadsByDateRange(leads, since, until) : filterLeadsByDays(leads, days);
+  leads = since && until ? filterLeadsByDateRange(leads, since, until) : filterLeadsByDays(leads, days, client.timeZone);
 
   // Every ad here carries the status Meta itself reported for that ad id.
   const ads = statusMap
@@ -365,7 +365,7 @@ export function buildClientCheck({
   let leadsJson = null;
   if (allLeadsWithStatus.status === 'fulfilled') {
     let leads = leadFns.processLeads(allLeadsWithStatus.value.leads);
-    leads = leadFns.filterLeadsByDays(leads, historyDays);
+    leads = leadFns.filterLeadsByDays(leads, historyDays, client.timeZone);
     leads = leads.filter((l) => l.clientSlug === client.slug);
     leadsJson = { leads, tabStatus: allLeadsWithStatus.value.tabStatus };
   }

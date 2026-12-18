@@ -20,7 +20,7 @@ async function fetchClientAds(client, days, { since, until } = {}) {
   // Fetch insights and statuses from Meta in parallel
   // The ad set list only names the ad set of an ad that has not spent yet. It never throws.
   const [rows, statusMap, adSets] = await Promise.all([
-    fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter }),
+    fetchMetaInsights(client.fbAdAccountId, days, { since, until, campaignFilter: client.metaCampaignFilter, timeZone: client.timeZone }),
     fetchMetaAdStatuses(client.fbAdAccountId, client.metaCampaignFilter),
     fetchMetaAdSets(client.fbAdAccountId, client.metaCampaignFilter),
   ]);

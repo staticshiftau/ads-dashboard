@@ -7,8 +7,12 @@ import {
   filterLeadsByDateRange,
   toBrowserLead,
 } from '@/lib/leads';
+import { clients } from '@/lib/clients';
 
 export const dynamic = 'force-dynamic';
+
+// Each client's leads are windowed on its ad account's dates, to match its spend.
+const TIME_ZONE_BY_SLUG = Object.fromEntries(clients.map((c) => [c.slug, c.timeZone]));
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -32,7 +36,7 @@ export async function GET(request) {
     if (since && until) {
       leads = filterLeadsByDateRange(leads, since, until);
     } else {
-      leads = filterLeadsByDays(leads, days);
+      leads = filterLeadsByDays(leads, days, (l) => TIME_ZONE_BY_SLUG[l.clientSlug]);
     }
 
     // 5. Filter by client if requested

@@ -9,6 +9,7 @@
  */
 
 import { LEADS_TRACKER_ID, batchReadTabs, readTab, rowsToObjects } from './google.js';
+import { lastNDates } from './dates.js';
 import {
   bookedDaysAhead,
   isBooking,
@@ -307,15 +308,26 @@ export function getPipelineSummary(leads) {
 }
 
 /**
- * Filter leads by date range (last N days)
+ * Filter leads by date range (last N days): the same N dates the spend is asked for
+ * (Karl, 2026-12-18). See dates.js.
+ *
+ * timeZone is the ad account's timezone, so the window starts on the same date as that
+ * account's spend. It may be a name, or a function that gives the name for a lead (for a
+ * list that mixes clients). Left out, the window is counted in Sydney.
+ *
+ * The lead's own date is not changed: it stays the Sydney date it was written with.
  */
-export function filterLeadsByDays(leads, days) {
+export function filterLeadsByDays(leads, days, timeZone) {
   if (!days) return leads;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  const cutoffStr = cutoff.toISOString().split('T')[0];
+  const zoneOf = typeof timeZone === 'function' ? timeZone : () => timeZone;
+  const sinceByZone = new Map();
+  const sinceFor = (zone) => {
+    const key = zone || '';
+    if (!sinceByZone.has(key)) sinceByZone.set(key, lastNDates(days, { timeZone: zone || undefined }).since);
+    return sinceByZone.get(key);
+  };
 
-  return leads.filter((l) => l.createdDate >= cutoffStr);
+  return leads.filter((l) => l.createdDate >= sinceFor(zoneOf(l)));
 }
 
 /**

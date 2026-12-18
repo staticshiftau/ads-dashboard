@@ -189,7 +189,7 @@ export default function Home() {
     }
     const end = new Date();
     const start = new Date();
-    start.setDate(start.getDate() - days);
+    start.setDate(start.getDate() - (days - 1)); // N days is N dates, today included
     const fmt = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     return `${fmt(start)} – ${fmt(end)} · Last ${days} days`;
   })();

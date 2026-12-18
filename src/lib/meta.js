@@ -3,6 +3,8 @@
  * Fetches ad performance data and statuses directly from Meta Graph API v24.0.
  */
 
+import { lastNDates } from './dates.js';
+
 const META_API_VERSION = 'v24.0';
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
 
@@ -301,7 +303,7 @@ export async function fetchAccountCurrency(adAccountId) {
  * Fetch ad performance insights directly from Meta API.
  * Returns rows in the same format as Google Sheets data.
  */
-export async function fetchMetaInsights(adAccountId, days = 30, { since: sinceParam, until: untilParam, campaignFilter } = {}) {
+export async function fetchMetaInsights(adAccountId, days = 30, { since: sinceParam, until: untilParam, campaignFilter, timeZone } = {}) {
   const token = process.env.META_ACCESS_TOKEN;
   if (!token || !adAccountId) return null;
 
@@ -311,11 +313,9 @@ export async function fetchMetaInsights(adAccountId, days = 30, { since: sincePa
     sinceStr = sinceParam;
     untilStr = untilParam;
   } else {
-    const today = new Date();
-    const sinceDate = new Date(today);
-    sinceDate.setDate(sinceDate.getDate() - days);
-    sinceStr = sinceDate.toISOString().split('T')[0];
-    untilStr = today.toISOString().split('T')[0];
+    // N dates ending on the ad account's own today (Karl, 2026-12-18). Meta cuts its days
+    // by the account's timezone, so that is the clock to ask in. See dates.js.
+    ({ since: sinceStr, until: untilStr } = lastNDates(days, { timeZone }));
   }
 
   const cacheKey = `${adAccountId}_${sinceStr}_${untilStr}_${campaignFilter || 'all'}`;
