@@ -187,7 +187,13 @@ export default function ClientPage({ params }) {
   // It reads the ad's whole run (last 12 months), NOT the date picker (Karl, 2026-11-19),
   // and waits for the targets so nothing is flagged against a made-up number.
   // The rule itself is in src/lib/report.js, so a plain Node job judges the same way.
-  const { cplTarget, replaceFloor, replaceState, zeroLeadAds } = clientPageReplacement({ history, verdicts });
+  const { replaceFloor, replaceState, zeroLeadAds, targetState, defaultCpl } = clientPageReplacement({ history, verdicts });
+  const replaceDefaultNote =
+    targetState === 'not_set'
+      ? `, no cost-per-lead target set, so the $${defaultCpl} default is used`
+      : targetState === 'not_read'
+        ? `, the targets could not be read just now, so the $${defaultCpl} default is used`
+        : '';
 
   // Apply qualified filter to leads
   const filteredLeads = leads.filter((l) => {
@@ -600,7 +606,7 @@ export default function ClientPage({ params }) {
                         </h3>
                         <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
                           Active, and over ${replaceFloor.toFixed(0)} spent since its last lead (2x CPL
-                          target{cplTarget > 0 ? '' : ', no target set so $50 is assumed'}). Last 12 months, not the
+                          target{replaceDefaultNote}). Last 12 months, not the
                           dates above.
                         </span>
                       </div>

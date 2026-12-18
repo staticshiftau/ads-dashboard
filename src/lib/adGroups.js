@@ -351,12 +351,13 @@ export function rollUpAds(ads, level) {
 
 // ---------- Need Replacement ----------
 
-const DEFAULT_CPL_FOR_REPLACEMENT = 50;
+// $100 since 18 Dec 2026 (Karl), the same default the no-leads alert uses. It was $50.
+export const DEFAULT_CPL_FOR_REPLACEMENT = 100;
 const REPLACEMENT_MULTIPLE = 2;
 
 /**
  * How much an ad may spend without a lead before it is worth replacing: double the
- * client's cost-per-lead target, or double $50 when no target is set.
+ * client's cost-per-lead target, or double the $100 default when no target is set.
  */
 export function replacementSpendFloor(cplTarget) {
   const target = Number(cplTarget);

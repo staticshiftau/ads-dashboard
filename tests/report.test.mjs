@@ -487,9 +487,10 @@ function overviewInputs(overrides = {}) {
 
 const OVERVIEW_CASES = [
   ['targets set', () => ({}), 2],
-  ['no targets for the client', () => ({ verdicts: { [ACME.slug]: { state: 'ok', targets: {} } } }), 3],
-  ['a verdict that is not ok', () => ({ verdicts: { [ACME.slug]: { state: 'leads_unavailable' } } }), 3],
-  ['a verdict that is not ok but carries targets', () => ({ verdicts: { [ACME.slug]: { state: 'meta_unavailable', targets: { cpl: 150 } } } }), 3],
+  // The default floor is 2 x $100 since 18 Dec 2026, so a2 ($120 and no lead) is no longer counted.
+  ['no targets for the client', () => ({ verdicts: { [ACME.slug]: { state: 'ok', targets: {} } } }), 2],
+  ['a verdict that is not ok', () => ({ verdicts: { [ACME.slug]: { state: 'leads_unavailable' } } }), 2],
+  ['a verdict that is not ok but carries targets', () => ({ verdicts: { [ACME.slug]: { state: 'meta_unavailable', targets: { cpl: 150 } } } }), 2],
   ['verdicts not loaded', () => ({ verdicts: null }), null],
   ['no verdict for this client', () => ({ verdicts: { 'other-co': { state: 'ok', targets: {} } } }), null],
   ['history not loaded', () => ({ history: null }), null],
@@ -526,13 +527,13 @@ function clientPageInputs(overrides = {}) {
 
 const CLIENT_PAGE_CASES = [
   ['targets set', () => ({}), 'ok', 300, ['a6', 'a1']],
-  ['no targets for the client', () => ({ verdicts: { state: 'ok', targets: {} } }), 'ok', 100, ['a6', 'a1', 'a2']],
-  ['a verdict that is not ok', () => ({ verdicts: { state: 'meta_unavailable' } }), 'ok', 100, ['a6', 'a1', 'a2']],
+  ['no targets for the client', () => ({ verdicts: { state: 'ok', targets: {} } }), 'ok', 200, ['a6', 'a1']],
+  ['a verdict that is not ok', () => ({ verdicts: { state: 'meta_unavailable' } }), 'ok', 200, ['a6', 'a1']],
   ['a verdict that is not ok but carries targets', () => ({ verdicts: { state: 'meta_unavailable', targets: { cpl: 150 } } }), 'ok', 300, ['a6', 'a1']],
-  ['verdicts still loading', () => ({ verdicts: null }), 'loading', 100, []],
+  ['verdicts still loading', () => ({ verdicts: null }), 'loading', 200, []],
   ['history still loading', () => ({ history: { status: 'loading' } }), 'loading', 300, []],
   ['history failed', () => ({ history: { status: 'error' } }), 'error', 300, []],
-  ['history failed and verdicts still loading', () => ({ history: { status: 'error' }, verdicts: null }), 'error', 100, []],
+  ['history failed and verdicts still loading', () => ({ history: { status: 'error' }, verdicts: null }), 'error', 200, []],
   ['nothing running, so an empty history', () => ({ history: { status: 'ok', ads: [], leads: [] } }), 'ok', 300, []],
   ['no leads at all', () => ({ history: { status: 'ok', ads: historyAds(), leads: [] } }), 'ok', 300, ['r1', 'a6', 'a1']],
 ];
@@ -541,12 +542,35 @@ for (const [name, makeOverrides, state, floor, adIds] of CLIENT_PAGE_CASES) {
   test(`client page need-replacement list: ${name} - same as the old inline code`, () => {
     const oldResult = oldClientPageBlock(clientPageInputs(makeOverrides()));
     const newResult = clientPageReplacement(clientPageInputs(makeOverrides()));
-    assertSame(oldResult, newResult);
+    // The four answers the old inline code gave are unchanged. targetState and defaultCpl
+    // are new (18 Dec 2026) and have their own test below.
+    const { cplTarget, replaceFloor, replaceState, zeroLeadAds } = newResult;
+    assertSame(oldResult, { cplTarget, replaceFloor, replaceState, zeroLeadAds });
     assert.equal(newResult.replaceState, state);
     assert.equal(newResult.replaceFloor, floor);
     assert.deepEqual(newResult.zeroLeadAds.map((a) => a.adId), adIds);
   });
 }
+
+test('client page: the note says why the default is used, and the default is $100 (Karl, 2026-12-18)', () => {
+  const set = clientPageReplacement(clientPageInputs());
+  assert.equal(set.targetState, 'set');
+  assert.equal(set.defaultCpl, 100);
+
+  const notSet = clientPageReplacement(clientPageInputs({ verdicts: { state: 'ok', targets: {} } }));
+  assert.equal(notSet.targetState, 'not_set');
+  assert.equal(notSet.replaceFloor, 200);
+
+  // Targets or the verdict could not be read: that is not the same as "no target set".
+  for (const state of ['targets_unavailable', 'leads_unavailable', 'meta_unavailable']) {
+    const notRead = clientPageReplacement(clientPageInputs({ verdicts: { state } }));
+    assert.equal(notRead.targetState, 'not_read', state);
+    assert.equal(notRead.replaceFloor, 200);
+  }
+
+  const loading = clientPageReplacement(clientPageInputs({ verdicts: null }));
+  assert.equal(loading.targetState, 'loading');
+});
 
 test('need-replacement: the renamed ad keeps its lead, the paused and zero-spend ads are never listed', () => {
   const { zeroLeadAds } = clientPageReplacement(clientPageInputs());
@@ -560,12 +584,13 @@ test('need-replacement: the renamed ad keeps its lead, the paused and zero-spend
 
 test('the two pages do not read the target the same way, and the move kept both', () => {
   // A verdict that is not ok yet carries targets: the overview ignores them (default
-  // $50), the client page uses them. Left as found.
-  const verdict = { state: 'meta_unavailable', targets: { cpl: 150 } };
+  // $100, floor $200), the client page uses them (target $50, floor $100, so a2 at $120
+  // is listed there). Left as found.
+  const verdict = { state: 'meta_unavailable', targets: { cpl: 50 } };
   const overview = overviewReplacementCount(overviewInputs({ verdicts: { [ACME.slug]: verdict } }));
   const clientPage = clientPageReplacement(clientPageInputs({ verdicts: verdict }));
-  assert.equal(overview, 3);
-  assert.equal(clientPage.zeroLeadAds.length, 2);
+  assert.equal(overview, 2);
+  assert.equal(clientPage.zeroLeadAds.length, 3);
 });
 
 test('the verdict join and the need-replacement join treat a renamed ad differently, and the move kept both', () => {

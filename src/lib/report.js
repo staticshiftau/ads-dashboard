@@ -26,7 +26,7 @@
  */
 
 import { buildCampaignReports } from './verdict.js';
-import { adsNeedingReplacement, replacementSpendFloor } from './adGroups.js';
+import { adsNeedingReplacement, replacementSpendFloor, DEFAULT_CPL_FOR_REPLACEMENT } from './adGroups.js';
 import { aggregateAds, getClientSummary } from './sheets.js';
 
 // ---------- The date range (worked out in /api/verdicts) ----------
@@ -275,7 +275,17 @@ export function clientPageReplacement({ history, verdicts }) {
     history.status === 'error' ? 'error' : history.status === 'ok' && verdicts ? 'ok' : 'loading';
   const zeroLeadAds =
     replaceState === 'ok' ? adsNeedingReplacement(history.ads, history.leads, cplTarget) : [];
-  return { cplTarget, replaceFloor, replaceState, zeroLeadAds };
+
+  // Why the floor is what it is, for the note on the page (Karl, 2026-12-18):
+  //   set       the client's own cost-per-lead target
+  //   not_set   the verdict loaded and the client has no cost-per-lead target
+  //   not_read  the verdict or the targets could not be read, so the target is not known
+  //   loading   the verdict has not arrived yet
+  // In the last three the default is used. "Could not read" is never shown as "not set".
+  const targetState =
+    cplTarget > 0 ? 'set' : !verdicts ? 'loading' : verdicts.state === 'ok' ? 'not_set' : 'not_read';
+
+  return { cplTarget, replaceFloor, replaceState, zeroLeadAds, targetState, defaultCpl: DEFAULT_CPL_FOR_REPLACEMENT };
 }
 
 // ---------- For a server job: one client, from fetched inputs to both answers ----------

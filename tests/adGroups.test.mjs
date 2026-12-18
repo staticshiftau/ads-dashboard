@@ -8,6 +8,7 @@ import {
   needsReplacement,
   replacementSpendFloor,
   adsNeedingReplacement,
+  DEFAULT_CPL_FOR_REPLACEMENT,
 } from '../src/lib/adGroups.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/ad-groups.json', import.meta.url)));
@@ -482,12 +483,13 @@ test('needs replacement: an ad WITH leads still qualifies once it has gone quiet
   assert.equal(needsReplacement({ ...hadLeads, spendSinceLastLead: 120 }, 150), false, 'still producing');
 });
 
-test('needs replacement: with no CPL target the floor is double $50', () => {
+test('needs replacement: with no CPL target the floor is double the $100 default (Karl, 2026-12-18)', () => {
   const ad0 = { status: 'ACTIVE', totalLeads: 0 };
+  assert.equal(DEFAULT_CPL_FOR_REPLACEMENT, 100);
   for (const noTarget of [undefined, null, 0, '', NaN]) {
-    assert.equal(replacementSpendFloor(noTarget), 100);
-    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 100.01 }, noTarget), true);
-    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 100 }, noTarget), false);
+    assert.equal(replacementSpendFloor(noTarget), 200);
+    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 200.01 }, noTarget), true);
+    assert.equal(needsReplacement({ ...ad0, spendSinceLastLead: 200 }, noTarget), false);
   }
   assert.equal(replacementSpendFloor(150), 300);
   assert.equal(replacementSpendFloor('120'), 240);
