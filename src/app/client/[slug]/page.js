@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { getClient } from '@/lib/clients';
 import MetricCard from '@/components/MetricCard';
 import AdTable from '@/components/AdTable';
-import { matchLeadsToAds, adsNeedingReplacement, replacementSpendFloor } from '@/lib/adGroups';
+import { matchLeadsToAds } from '@/lib/adGroups';
+import { clientPageReplacement } from '@/lib/report';
 import { summarisePipeline, meetingBreakdown } from '@/lib/pipeline';
 import LostMeetingsLine from '@/components/LostMeetingsLine';
 import CampaignTable from '@/components/CampaignTable';
@@ -185,12 +186,8 @@ export default function ClientPage({ params }) {
   // spent are left out; an ad with earlier leads that has gone quiet is included.
   // It reads the ad's whole run (last 12 months), NOT the date picker (Karl, 2026-11-19),
   // and waits for the targets so nothing is flagged against a made-up number.
-  const cplTarget = verdicts?.targets?.cpl;
-  const replaceFloor = replacementSpendFloor(cplTarget);
-  const replaceState =
-    history.status === 'error' ? 'error' : history.status === 'ok' && verdicts ? 'ok' : 'loading';
-  const zeroLeadAds =
-    replaceState === 'ok' ? adsNeedingReplacement(history.ads, history.leads, cplTarget) : [];
+  // The rule itself is in src/lib/report.js, so a plain Node job judges the same way.
+  const { cplTarget, replaceFloor, replaceState, zeroLeadAds } = clientPageReplacement({ history, verdicts });
 
   // Apply qualified filter to leads
   const filteredLeads = leads.filter((l) => {

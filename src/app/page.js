@@ -5,7 +5,8 @@ import { apiFetch } from '@/lib/apiFetch';
 import { clients } from '@/lib/clients';
 import ClientCard from '@/components/ClientCard';
 import AdTable from '@/components/AdTable';
-import { matchLeadsToAds, adsNeedingReplacement } from '@/lib/adGroups';
+import { matchLeadsToAds } from '@/lib/adGroups';
+import { overviewReplacementCount } from '@/lib/report';
 import { summarisePipeline } from '@/lib/pipeline';
 import CampaignTable from '@/components/CampaignTable';
 import PipelineFunnel from '@/components/PipelineFunnel';
@@ -59,16 +60,9 @@ export default function Home() {
     }
   }
 
+  // The rule is in src/lib/report.js, so a plain Node job counts the same way.
   function replacementCount(slug) {
-    const now = data?.find?.((d) => d.client?.slug === slug);
-    if (now?.metaStatus === 'ok' && (now.summary?.activeAds || 0) === 0) return 0;
-    const client = history?.clients?.find?.((d) => d.client?.slug === slug);
-    const verdict = verdicts?.[slug];
-    if (!client || client.metaStatus !== 'ok') return null;
-    if (history.leads?.tabStatus?.[slug] !== 'ok' || !verdict) return null;
-    const cplTarget = verdict.state === 'ok' ? verdict.targets?.cpl : undefined;
-    const leads = (history.leads.leads || []).filter((l) => l.clientSlug === slug);
-    return adsNeedingReplacement(client.ads || [], leads, cplTarget).length;
+    return overviewReplacementCount({ slug, data, history, verdicts });
   }
 
   // Warning counts on the cards always use the last 30 days, whatever the date picker says.

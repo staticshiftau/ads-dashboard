@@ -1,44 +1,21 @@
 import { NextResponse } from 'next/server';
 import { clients } from '@/lib/clients';
 import {
-  aggregateAds,
-  getClientSummary,
-} from '@/lib/sheets';
-import {
   fetchMetaInsights,
   fetchMetaAdStatuses,
   applyMetaStatuses,
   getNewAdsFromMeta,
   fetchMetaAdSets,
 } from '@/lib/meta';
+import { clientAdsBeforeMeta, buildClientAds } from '@/lib/report';
 
 export const dynamic = 'force-dynamic';
 
-const EMPTY_SUMMARY = {
-  totalSpend: 0,
-  totalLeads: 0,
-  totalImpressions: 0,
-  totalClicks: 0,
-  totalLinkClicks: 0,
-  cpl: 0,
-  uniqueAds: 0,
-  activeAds: 0,
-  dateRange: null,
-  totalRows: 0,
-};
-
 async function fetchClientAds(client, days, { since, until } = {}) {
-  // Clients without a Meta ad account return empty data
-  if (!client.fbAdAccountId) {
-    return {
-      client: { name: client.name, slug: client.slug },
-      summary: { ...EMPTY_SUMMARY },
-      ads: [],
-      rawRows: [],
-      metaStatus: 'no_account',
-      metaFetchedAt: null,
-    };
-  }
+  // The shaping lives in src/lib/report.js, so a plain Node job builds the same ads.
+  // A client without a Meta ad account ends here, with no Meta read.
+  const early = clientAdsBeforeMeta(client);
+  if (early) return early;
 
   // Fetch insights and statuses from Meta in parallel
   // The ad set list only names the ad set of an ad that has not spent yet. It never throws.
@@ -48,40 +25,13 @@ async function fetchClientAds(client, days, { since, until } = {}) {
     fetchMetaAdSets(client.fbAdAccountId, client.metaCampaignFilter),
   ]);
 
-  if (!rows) {
-    return {
-      client: { name: client.name, slug: client.slug },
-      summary: { ...EMPTY_SUMMARY },
-      ads: [],
-      rawRows: [],
-      error: 'Failed to fetch from Meta API',
-      metaStatus: 'error',
-      metaFetchedAt: new Date().toISOString(),
-    };
-  }
-
-  // Aggregate daily rows into per-ad summaries
-  let ads = aggregateAds(rows);
-
-  // Apply real statuses from Meta /ads endpoint (matched by ad_id)
-  ads = applyMetaStatuses(ads, statusMap);
-
-  // Add newly launched ads that have no insights data yet
-  const existingAdIds = new Set(ads.map((a) => a.adId).filter(Boolean));
-  const newAds = getNewAdsFromMeta(statusMap, existingAdIds, adSets);
-  ads = [...ads, ...newAds];
-
-  const summary = getClientSummary(rows);
-  summary.activeAds = ads.filter((a) => a.status === 'ACTIVE').length;
-
-  return {
-    client: { name: client.name, slug: client.slug },
-    summary,
-    ads,
-    rawRows: rows,
-    metaStatus: 'ok',
-    metaFetchedAt: new Date().toISOString(),
-  };
+  return buildClientAds({
+    client,
+    rows,
+    statusMap,
+    adSets,
+    metaFns: { applyMetaStatuses, getNewAdsFromMeta },
+  });
 }
 
 export async function GET(request) {
